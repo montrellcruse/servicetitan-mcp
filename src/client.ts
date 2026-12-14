@@ -45,6 +45,25 @@ export interface ServiceTitanClientOptions {
   authAdapter?: AxiosAdapter;
 }
 
+// ServiceTitan uses int64 IDs. Node's JSON reviver exposes the original
+// token before two adjacent IDs can be mistaken for the same JS number.
+function preserveListId(key: string, value: unknown, context?: { source?: string }): unknown {
+  if (typeof value === "number" && !Number.isSafeInteger(value) && (key === "id" || key.endsWith("Id"))
+      && context?.source && /^-?\d+$/.test(context.source)) return context.source;
+  return value;
+}
+
+function parseListResponse(data: unknown): unknown {
+  if (typeof data !== "string") return data;
+  // Avoid a reviver walk over every field on ordinary pages. Like Axios's
+  // default transform, leave non-JSON bodies for the caller to validate.
+  try {
+    return JSON.parse(data, /\d{16}/.test(data) ? preserveListId : undefined);
+  } catch {
+    return data;
+  }
+}
+
 function positiveInteger(value: number, name: string): number {
   if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer`);
   return value;
@@ -111,6 +130,9 @@ export class ServiceTitanClient {
     });
     positiveInteger(options.authTimeoutMs ?? 15_000, "authTimeoutMs");
   }
+
+  /** Admission capacity for callers scheduling bounded groups of reads. */
+  get maxConcurrentRequests(): number { return this.gate.limit; }
 
   // Infer the public fields from the snapshot. A private field's type is
   // erased from emitted declarations, so typeof this.counters loses the keys.
@@ -180,6 +202,7 @@ export class ServiceTitanClient {
         try {
           return await this.http.request({
             method, url: path, params, data: body, signal,
+            ...(method === "get" && params?.includeTotal === true ? { transformResponse: parseListResponse } : {}),
             headers: { Authorization: `Bearer ${token.value}`, "ST-App-Key": this.config.appKey },
           });
         } catch (error) {

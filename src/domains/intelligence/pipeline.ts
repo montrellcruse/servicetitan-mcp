@@ -1,3 +1,4 @@
+import { estimateValue } from "./amounts.js";
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
@@ -10,6 +11,7 @@ import {
   fetchAllPages,
   fetchWithWarning,
   firstValue,
+  listId,
   normalizeStatus,
   round,
   safeDivide,
@@ -73,10 +75,6 @@ function parseSalesReport(report: ReportExecution | null): SalesByTechnician[] {
   }
 
   return result;
-}
-
-function estimateValue(estimate: GenericRecord): number {
-  return toNumber(firstValue(estimate, ["total", "amount", "subtotal"]));
 }
 
 function estimateGroup(estimate: GenericRecord): PipelineGroup {
@@ -188,7 +186,7 @@ export function registerIntelligenceEstimatePipelineTool(
         };
 
         const staleEstimates: Array<{
-          id: number;
+          id: number | string;
           customer: string;
           value: number;
           daysOld: number;
@@ -233,7 +231,7 @@ export function registerIntelligenceEstimatePipelineTool(
 
           if (daysOld > 30) {
             staleEstimates.push({
-              id: toNumber(firstValue(estimate, ["id", "estimateId"])),
+              id: listId(firstValue(estimate, ["id", "estimateId"])) ?? 0,
               customer: estimateCustomerName(estimate),
               value: round(value, 2),
               daysOld,

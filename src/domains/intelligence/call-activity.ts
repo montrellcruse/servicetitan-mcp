@@ -1,5 +1,5 @@
 import type { ServiceTitanClient } from "../../client.js";
-import { fetchAllPages, fetchAllPagesWithTotal, fetchWithWarning, firstValue, isRecord, round } from "./helpers.js";
+import { fetchAllPages, fetchWithWarning, firstValue, isRecord, round } from "./helpers.js";
 
 type RecordData = Record<string, unknown>;
 
@@ -35,11 +35,21 @@ function abandonedLead(value: unknown): boolean | null {
   return seconds >= 60;
 }
 
-function parseCall(row: RecordData): Call {
+// V3 wraps a call in a job. Never substitute a job ID for a missing
+// nested call ID. Flat calls use their own ID in the same namespace.
+export function claimCallId(row: RecordData, seen: Set<string>): string {
+  const source = row.leadCall === undefined && !row.jobNumber ? row : row.leadCall;
+  const id = isRecord(source) && positiveId(source.id);
+  if (!id) throw new Error("A call has no valid call ID");
+  if (seen.has(id)) throw new Error("Call pagination returned repeated call IDs");
+  seen.add(id);
+  return id;
+}
+
+function parseCall(row: RecordData, seen: Set<string>): Call {
   const leadCall = isRecord(row.leadCall) ? row.leadCall : null;
   const source = leadCall ?? row;
-  const id = positiveId(source.id);
-  if (!id) throw new Error("A call has no valid call ID");
+  const id = claimCallId(row, seen);
   const disposition = label(firstValue(source, ["callType.name", "callType", "type.name", "type"]));
   const status = label(firstValue(source, ["status.name", "status", "statusValue"]));
   const missed = firstValue(source, ["missed", "isMissed", "unanswered"]) === true
@@ -104,18 +114,14 @@ export async function readDailyCallActivity(
   client: ServiceTitanClient, startIso: string, nextDayStartIso: string, warnings: string[],
 ) {
   const calls = await fetchWithWarning(warnings, "Call data", async () => {
-    const { data, totalCount } = await fetchAllPagesWithTotal<RecordData>(client, "/v3/tenant/{tenant}/calls", {
+    const data = await fetchAllPages<RecordData>(client, "/v3/tenant/{tenant}/calls", {
       createdOnOrAfter: startIso,
       createdBefore: nextDayStartIso,
       active: "Any",
       sort: "Id",
     });
-    const parsed = data.map(parseCall);
-    if (new Set(parsed.map(call => call.id)).size !== parsed.length ||
-        (totalCount !== undefined && totalCount !== parsed.length)) {
-      throw new Error("Call pagination returned repeated call IDs or inconsistent totals");
-    }
-    return parsed;
+    const seen = new Set<string>();
+    return data.map(row => parseCall(row, seen));
   }, null);
   if (!calls) return { total: null, booked: null, missed: null, inbound: null };
 

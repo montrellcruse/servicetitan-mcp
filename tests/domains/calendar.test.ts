@@ -16,6 +16,23 @@ describe("tenant calendar calculations", () => {
     },
   );
 
+  it("starts at the first local instant when midnight is skipped or repeated", () => {
+    const gap = toSingleDayRange("2026-09-06", "America/Santiago");
+    expect(gap.startIso).toBe("2026-09-06T04:00:00.000Z");
+    expect(gap.nextDayStartIso).toBe("2026-09-07T03:00:00.000Z");
+    expect(toSingleDayRange("2026-09-05", "America/Santiago").nextDayStartIso).toBe(gap.startIso);
+    const fold = toSingleDayRange("2026-11-01", "America/Havana");
+    expect(fold.startIso).toBe("2026-11-01T04:00:00.000Z");
+    expect(fold.nextDayStartIso).toBe("2026-11-02T05:00:00.000Z");
+  });
+
+  it("rejects nonexistent calendar dates rather than silently moving them to March", () => {
+    expect(() => toSingleDayRange("2026-02-29")).toThrow(/Invalid date/);
+    expect(() => toDateRange("2028-02-30", "2028-03-01")).toThrow(/Invalid date/);
+    expect(() => toSingleDayRange("2011-12-30", "Pacific/Apia")).toThrow(/Invalid date/);
+    expect(toSingleDayRange("2028-02-29").nextDate).toBe("2028-03-01");
+  });
+
   it("preserves provider precision at a fractional-hour offset across midnight", () => {
     expect(localTimestamp("2026-03-31T19:00:00.1234567Z", "Asia/Kathmandu"))
       .toBe("2026-04-01T00:45:00.1234567+05:45");

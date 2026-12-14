@@ -1,6 +1,6 @@
 import type { ServiceTitanClient } from "../../client.js";
 import { isRecord } from "../../json.js";
-import { readPages, type PagedResult } from "../../pagination.js";
+import { PaginationIntegrityError, PaginationLimitError, readPages, type PagedResult } from "../../pagination.js";
 
 const DEFAULT_MAX_PAGES = Number(process.env.ST_INTEL_MAX_PAGES) || 20;
 
@@ -28,6 +28,9 @@ export async function fetchWithWarning<T>(
   try {
     return await fetcher();
   } catch (error: unknown) {
+    // An empty fallback would turn a corrupt invoice or payment page into
+    // a convincing zero. Do not expose or cache a result built from it.
+    if (error instanceof PaginationIntegrityError || error instanceof PaginationLimitError) throw error;
     warnings.push(`${label} unavailable: ${getErrorMessage(error)}`);
     return fallback;
   }
@@ -95,6 +98,17 @@ export function sumBy<T>(items: T[], mapper: (item: T) => number): number {
 
 export function toNumber(value: unknown): number {
   return parseNumberish(value);
+}
+
+// Match 7 and "7" without folding adjacent int64 identifiers together.
+export function listId(value: unknown): number | string | null {
+  if (typeof value === "string" && /^[1-9]\d*$/.test(value)) {
+    const n = Number(value);
+    return Number.isSafeInteger(n) ? n : value;
+  }
+  if (typeof value !== "number" || value <= 0) return null;
+  if (!Number.isSafeInteger(value)) throw new Error("Unsafe numeric list ID");
+  return value;
 }
 
 export function toText(value: unknown): string | null {

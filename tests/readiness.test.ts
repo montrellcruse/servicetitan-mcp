@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { ServiceTitanApiError, type ServiceTitanClient } from "../src/client.js";
+import { ServiceTitanApiError, ServiceTitanClient } from "../src/client.js";
 import { loadConfig } from "../src/config.js";
 import { checkReadiness } from "../src/readiness.js";
 import { withRequestContext } from "../src/request-context.js";
@@ -319,6 +319,29 @@ describe("readiness compatibility manifests",()=>{
 });
 
 describe("readiness probe scheduling", () => {
+  it("does not exhaust a small client queue in either probe phase", async () => {
+    const config = loadConfig({ ...base, ST_DOMAINS: "crm,dispatch,accounting,pricebook" });
+    const client = new ServiceTitanClient(config, {
+      maxConcurrentRequests: 1, maxQueuedRequests: 1,
+      authAdapter: async request => ({
+        config: request, status: 200, statusText: "OK", headers: {},
+        data: { access_token: "fixture", expires_in: 900 },
+      }),
+      adapter: async request => {
+        const id = request.url?.match(/\/reports\/(\d+)$/)?.[1];
+        return {
+          config: request, status: 200, statusText: "OK", headers: {},
+          data: id ? definitions.get(id) : { data: [], hasMore: false },
+        };
+      },
+    });
+    const result = await checkReadiness(client, config, { reports: true });
+    expect(result.status).toBe("ready");
+    expect(result.modules).toHaveLength(4);
+    expect(result.reports).toHaveLength(definitions.size);
+    expect(client.getMetrics()).toMatchObject({ resourceAttempts: 4 + definitions.size, failures: 0 });
+  });
+
   it("bounds independent reads, shares paths and keeps the planned order despite different completion times", async () => {
     const client = fakeClient();
     const original = vi.mocked(client.get).getMockImplementation()!;

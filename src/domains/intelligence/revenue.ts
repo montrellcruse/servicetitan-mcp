@@ -1,3 +1,4 @@
+import { paymentAmount } from "./amounts.js";
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
@@ -241,11 +242,6 @@ function hasSales(businessUnit: BURevenue): businessUnit is BURevenue & { sales:
 
 function averageBy<T>(items: T[], mapper: (item: T) => number, decimals = 2): number {
   return round(safeDivide(sumBy(items, mapper), items.length), decimals);
-}
-
-function paymentAmount(payment: GenericRecord): number {
-  const amt = payment.amount ?? payment.total ?? payment.paymentAmount;
-  return toNumber(amt);
 }
 
 export function registerIntelligenceRevenueTool(

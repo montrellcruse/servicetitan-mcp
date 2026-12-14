@@ -67,7 +67,7 @@ export class RequestGate {
   private readonly waiting = new Set<() => void>();
   private inUse = 0;
 
-  constructor(private readonly limit: number, private readonly maxQueued: number) {}
+  constructor(readonly limit: number, private readonly maxQueued: number) {}
 
   get active(): number { return this.inUse; }
   get queued(): number { return this.waiting.size; }

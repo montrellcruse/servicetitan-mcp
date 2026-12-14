@@ -1,3 +1,4 @@
+import { isFiniteDecimal } from "./amounts.js";
 import { isRecord } from "../../json.js";
 import { LABOR_HOUR_FIELDS, readReportColumns, type ReportBinding, type ReportContract } from "./report-contracts.js";
 
@@ -17,15 +18,6 @@ export interface ReportExecution {
   binding: ReportBinding;
 }
 
-const DECIMAL_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
-
-function isReportNumber(value: unknown): boolean {
-  // A numeric prefix followed by text is not a reported amount.
-  return typeof value === "string"
-    ? DECIMAL_NUMBER.test(value.trim()) && Number.isFinite(Number(value))
-    : Number.isFinite(value);
-}
-
 type CellValidator = (value: unknown) => boolean;
 
 function validatorFor(contract: ReportContract, field: string): CellValidator {
@@ -36,8 +28,8 @@ function validatorFor(contract: ReportContract, field: string): CellValidator {
       ? /^[+-]?\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value))
       : Number.isSafeInteger(value));
   }
-  if (contract.numericFields?.includes(field)) return isReportNumber;
-  if (contract.nullableNumericFields?.includes(field)) return value => value === null || isReportNumber(value);
+  if (contract.numericFields?.includes(field)) return isFiniteDecimal;
+  if (contract.nullableNumericFields?.includes(field)) return value => value === null || isFiniteDecimal(value);
   if (contract.requiresBusinessUnitName && field === "Name") {
     return value => typeof value === "string" && value.trim().length > 0;
   }

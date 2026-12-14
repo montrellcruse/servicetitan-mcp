@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- Refuse inconsistent list pages or exhausted page budgets instead of calculating or caching a partial result. Missing or malformed invoice, payment and estimate amounts now produce an error instead of a guessed value.
+- Reject changes in page size and repeated campaign calls. Distinguish calls on the same job and preserve large integer IDs when comparing records and grouping campaign activity.
+- Use provider calendar dates for membership invoice totals. Reject impossible dates and resolve local days that skip or repeat midnight.
+- Limit readiness probes to the configured client concurrency so a small request queue does not produce false access failures.
+
 ### Performance
 - Build a compact operation table and index routes by resource. Reuse validated catalog metadata across sessions while keeping result handles private.
 - Decode report pages once, index reference data on demand, and reuse timezone formatters. Run up to four independent readiness reads per phase.

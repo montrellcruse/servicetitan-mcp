@@ -17,16 +17,30 @@ export function currentDateInTimezone(timezone = DEFAULT_TIMEZONE): string {
 /** Use UTC only to do calendar arithmetic, before applying the tenant offset. */
 function dateOnlyMs(value: string): number {
   const ms = DATE_ONLY.test(value) ? Date.parse(`${value}T00:00:00.000Z`) : NaN;
-  if (!Number.isFinite(ms)) throw new Error(`Invalid date: ${value}`);
+  if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== value) {
+    throw new Error(`Invalid date: ${value}`);
+  }
   return ms;
 }
 
 function midnight(wallClockMs: number, timezone: string): number {
   if (timezone === "UTC") return wallClockMs;
-  // The first estimate can cross a daylight saving boundary. Resolve the offset
-  // at that instant too, independently for each end of the requested window.
-  const estimate = wallClockMs - getTimezoneOffsetMs(timezone, new Date(wallClockMs));
-  return wallClockMs - getTimezoneOffsetMs(timezone, new Date(estimate));
+  // Starting with yesterday's offset picks the first midnight in a fold.
+  const offset = (ms: number) => getTimezoneOffsetMs(timezone, new Date(ms));
+  const estimate = wallClockMs - offset(wallClockMs - DAY_MS);
+  const resolved = wallClockMs - offset(estimate);
+  if (resolved === estimate || resolved + offset(resolved) === wallClockMs) return resolved;
+
+  // A jump over midnight has no exact solution. The two offsets bracket
+  // the gap; find the first real instant on or after the requested date.
+  let lo = Math.min(estimate, resolved);
+  let hi = Math.max(estimate, resolved);
+  while (hi - lo > 1) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    if (mid + offset(mid) < wallClockMs) lo = mid;
+    else hi = mid;
+  }
+  return hi;
 }
 
 function boundary(value: string, endOfDay: boolean, timezone: string): Date {
@@ -55,6 +69,7 @@ export function toSingleDayRange(date: string, timezone = "UTC") {
   const day = dateOnlyMs(date);
   const start = new Date(midnight(day, timezone));
   const nextStart = midnight(day + DAY_MS, timezone);
+  if (nextStart <= start.getTime()) throw new Error(`Invalid date: ${date} in ${timezone}`);
   const end = new Date(nextStart - 1);
   return {
     start, end, startIso: start.toISOString(), endIso: end.toISOString(),
