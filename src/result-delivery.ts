@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import { redactSensitiveText } from "./audit.js";
+import { isPlainObject } from "./json.js";
 import { getRequestContext, updateRequestContext } from "./request-context.js";
 import { shapeResponse } from "./response-shaping.js";
+import { localTimestamp } from "./timezone.js";
 import type { ToolResponse } from "./types.js";
 
 export const DEFAULT_MAX_RESPONSE_CHARS = 100_000;
@@ -11,8 +13,6 @@ export const MIN_RESPONSE_CHARS = 256;
 
 const ISO_TIMESTAMP_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
-
-const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
 /** @deprecated Scope configuration with withRequestContext at the server boundary. */
 export function setMaxResponseChars(value: number): void {
@@ -33,89 +33,8 @@ export function setDisplayTimezone(timezone: string): void {
   updateRequestContext({ timezone: normalized });
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-function isUtcTimezone(timezone: string): boolean {
-  return timezone.trim().toUpperCase() === "UTC";
-}
-
-function getFormatter(timezone: string): Intl.DateTimeFormat {
-  const cached = formatterCache.get(timezone);
-  if (cached) {
-    return cached;
-  }
-
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-    fractionalSecondDigits: 3,
-  });
-
-  if (formatterCache.size >= 32) formatterCache.delete(formatterCache.keys().next().value!);
-  formatterCache.set(timezone, formatter);
-  return formatter;
-}
-
-function utcToLocal(isoString: string, timezone: string): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) {
-    return isoString;
-  }
-
-  const formatter = getFormatter(timezone);
-  const parts = Object.fromEntries(
-    formatter
-      .formatToParts(date)
-      .filter((part) => part.type !== "literal")
-      .map((part) => [part.type, part.value]),
-  ) as Record<string, string>;
-
-  const localIso =
-    `${parts.year}-${parts.month}-${parts.day}` +
-    `T${parts.hour}:${parts.minute}:${parts.second}.${parts.fractionalSecond ?? "000"}`;
-  const localDate = new Date(`${localIso}Z`);
-
-  if (Number.isNaN(localDate.getTime())) {
-    return isoString;
-  }
-
-  const offsetMin = Math.round((localDate.getTime() - date.getTime()) / 60000);
-  const sign = offsetMin >= 0 ? "+" : "-";
-  const absMin = Math.abs(offsetMin);
-  const offsetH = String(Math.floor(absMin / 60)).padStart(2, "0");
-  const offsetM = String(absMin % 60).padStart(2, "0");
-
-  // Date stores milliseconds, but ServiceTitan can return finer fractional precision.
-  const fraction = /\.(\d+)/.exec(isoString)?.[1];
-  const preciseLocalIso = fraction ? localIso.replace(/\.\d+$/, `.${fraction}`) : localIso;
-  return `${preciseLocalIso}${sign}${offsetH}:${offsetM}`;
-}
-
-// When a key name explicitly signals UTC (e.g. startUtc, endUtc, createdOnUtc),
-// preserve the value as-is. Converting these to local time while keeping the
-// UTC-suffixed key name produces logically wrong output like
-// `startUtc: "2026-05-01T12:00:00-04:00"` which downstream consumers cannot
-// trust. ServiceTitan's capacity API is the most visible source of these.
+// Fields like startUtc must stay in UTC even in a localized response.
 const UTC_SUFFIXED_KEY = /(^|[a-z0-9_])utc\b/i;
-
-function keyIndicatesUtc(key: string | undefined): boolean {
-  if (!key) return false;
-  return UTC_SUFFIXED_KEY.test(key);
-}
-
 type PreserveTimestamp = (key: string | undefined, value: string) => boolean;
 
 export function convertTimestampsToLocal(
@@ -124,31 +43,23 @@ export function convertTimestampsToLocal(
   parentKey?: string,
   preserveTimestamp?: PreserveTimestamp,
 ): unknown {
-  if (isUtcTimezone(timezone)) {
-    return data;
-  }
+  if (timezone.trim().toUpperCase() === "UTC") return data;
 
-  if (Array.isArray(data)) {
-    return data.map((item) => convertTimestampsToLocal(item, timezone, parentKey, preserveTimestamp));
-  }
-
-  if (isPlainObject(data)) {
-    return Object.fromEntries(
-      Object.entries(data).map(([key, value]) => [
-        key,
-        convertTimestampsToLocal(value, timezone, key, preserveTimestamp),
-      ]),
-    );
-  }
-
-  if (typeof data === "string" && ISO_TIMESTAMP_PATTERN.test(data)) {
-    if (keyIndicatesUtc(parentKey) || preserveTimestamp?.(parentKey, data)) {
-      return data;
+  function visit(value: unknown, key?: string): unknown {
+    if (typeof value === "string") {
+      if (!ISO_TIMESTAMP_PATTERN.test(value) || (key && UTC_SUFFIXED_KEY.test(key))) return value;
+      return preserveTimestamp?.(key, value) ? value : localTimestamp(value, timezone);
     }
-    return utcToLocal(data, timezone);
+    if (Array.isArray(value)) return value.map(item => visit(item, key));
+    if (!isPlainObject(value)) return value;
+
+    // Spread defines own properties, including a literal "__proto__" key.
+    const copy = { ...value };
+    for (const name of Object.keys(copy)) copy[name] = visit(copy[name], name);
+    return copy;
   }
 
-  return data;
+  return visit(data, parentKey);
 }
 
 function responseEnvelope(payload: Record<string, unknown>, isError = false, compact = false): ToolResponse {
@@ -193,6 +104,33 @@ export interface ResultChunk extends Record<string, unknown> {
 
 export function toolResultChunk(chunk: ResultChunk): ToolResponse {
   return responseEnvelope(chunk);
+}
+
+// nextOffset is present twice. Reserve space for the largest possible offset
+// (the UTF-8 byte limit also bounds the number of UTF-16 code units).
+const CHUNK_OVERHEAD = JSON.stringify(toolResultChunk({ text: "", nextOffset: MAX_STORED_BYTES })).length;
+
+function chunkEnd(text: string, offset: number, limit: number): number {
+  let remaining = limit - CHUNK_OVERHEAD;
+  let end = offset;
+  while (end < text.length && remaining >= 2) {
+    const code = text.codePointAt(end)!;
+    const width = code > 0xffff ? 2 : 1;
+    // structuredContent escapes the chunk once, and the JSON inside content
+    // is escaped a second time. A quote or backslash costs 2 + 4 characters.
+    let cost = 2 * width;
+    if (code === 0x22 || code === 0x5c) cost = 6;
+    // Raw controls and lone surrogates are already escaped in JSON.stringify
+    // output. Also bound arbitrary strings supplied directly to publish().
+    else if (code < 0x20 || (code >= 0xd800 && code <= 0xdfff)) cost = 6 + 7;
+    if (cost > remaining) break;
+    remaining -= cost;
+    end += width;
+  }
+  if (remaining < 0 || (end === offset && end < text.length)) {
+    throw new Error("Response budget cannot deliver a result chunk");
+  }
+  return end;
 }
 
 /** Owns the serialized results published within one MCP session. */
@@ -245,20 +183,8 @@ export class ResultDelivery {
       throw new Error("Invalid result offset");
     }
 
-    // Two copies of the text are sent. Start with the unescaped estimate,
-    // including room for the largest possible nextOffset, then measure escapes.
-    const overhead = JSON.stringify(toolResultChunk({ text: "", nextOffset: result.text.length })).length;
-    let length = Math.min(result.text.length - offset, Math.max(1, Math.floor((limit - overhead) / 2)));
-    for (;;) {
-      let end = offset + length;
-      // Retain UTF-16 offsets without splitting a Unicode character. Even the
-      // smallest candidate must include one complete character when data remains.
-      if (splitsSurrogatePair(result.text, end)) end += length > 1 ? -1 : 1;
-      const chunk = { text: result.text.slice(offset, end), nextOffset: end < result.text.length ? end : null };
-      if (fitsBudget(toolResultChunk(chunk), limit)) return chunk;
-      if (length <= 1) throw new Error("Response budget cannot deliver a result chunk");
-      length = Math.floor(length / 2);
-    }
+    const end = chunkEnd(result.text, offset, limit);
+    return { text: result.text.slice(offset, end), nextOffset: end < result.text.length ? end : null };
   }
 
   close(): void {
@@ -295,8 +221,7 @@ function completedMutationDeliveryError(code: DeliveryErrorCode, limit: number):
   return fitsBudget(detailed, limit) ? detailed : responseEnvelope({ error }, true, true);
 }
 
-function oversizedResponse(payload: Record<string, unknown>, originalSize: number, limit: number): ToolResponse {
-  if (getRequestContext().mutatingOperation) return completedMutationDeliveryError("RESPONSE_TOO_LARGE", limit);
+function oversizedRead(payload: Record<string, unknown>, originalSize: number, limit: number): ToolResponse {
   const pagination: Record<string, unknown> = {};
   for (const key of ["page", "pageSize", "totalCount", "hasMore", "continueFrom", "nextPageToken", "paginationToken"]) {
     if (payload[key] !== undefined) pagination[key] = payload[key];
@@ -323,31 +248,57 @@ function oversizedResponse(payload: Record<string, unknown>, originalSize: numbe
   return responseEnvelope({ error: { code: "RESPONSE_TOO_LARGE" } }, true);
 }
 
+// The text is already valid, pretty-printed JSON. Escaping it can at most
+// double its length, and the compact structured copy cannot be longer.
+const INLINE_OVERHEAD = JSON.stringify(responseEnvelope({})).length;
+
+function deliverPayload(
+  payload: Record<string, unknown>,
+  limit: number,
+): ToolResponse {
+  const { resultDelivery, signal, mutatingOperation } = getRequestContext();
+  const serialized = JSON.stringify(payload);
+  // A custom toJSON can turn an object into an array or a scalar. MCP requires
+  // an object for structuredContent, including when the JSON is stored.
+  const compact = serialized.startsWith("{") ? serialized : `{"data":${serialized}}`;
+  let inline: ToolResponse | undefined;
+  let originalSize: number | undefined;
+
+  // Both representations must fit. A clearly oversized result can go directly
+  // to storage without parsing it, pretty-printing it or building the envelope.
+  if (2 * compact.length <= limit) {
+    inline = responseEnvelope(JSON.parse(compact));
+    if (INLINE_OVERHEAD + 3 * inline.content[0].text.length <= limit) return inline;
+    originalSize = JSON.stringify(inline).length;
+    if (originalSize <= limit) return inline;
+  }
+
+  if (resultDelivery && !signal?.aborted) {
+    try {
+      const stored = resultDelivery.publish(compact, limit, mutatingOperation === true);
+      if (stored) return stored;
+    } catch { /* Keep the explicit unavailable fallback if storage fails. */ }
+  }
+
+  if (mutatingOperation) {
+    return deliveryFailure(completedMutationDeliveryError("RESPONSE_TOO_LARGE", limit), "RESPONSE_TOO_LARGE");
+  }
+  // Only undeliverable reads need exact size and upstream pagination metadata.
+  inline ??= responseEnvelope(JSON.parse(compact));
+  originalSize ??= JSON.stringify(inline).length;
+  return deliveryFailure(oversizedRead(inline.structuredContent!, originalSize, limit), "RESPONSE_TOO_LARGE");
+}
+
 export function toolResult(
   data: unknown,
   options?: { shape?: boolean; timezone?: string; preserveTimestamp?: PreserveTimestamp },
 ): ToolResponse {
   const limit = responseBudget();
   try {
-    const { resultDelivery, signal, timezone: displayTimezone, mutatingOperation } = getRequestContext();
-    const shapedPayload = options?.shape ? shapeResponse(data) : data;
-    const timezone = options?.timezone ?? displayTimezone ?? "UTC";
-    const converted = convertTimestampsToLocal(shapedPayload, timezone, undefined, options?.preserveTimestamp);
-    const payload = isPlainObject(converted) ? converted : { data: converted ?? null };
-    // Normalize to the actual JSON contract so undefined fields cannot differ
-    // between structuredContent and the text consumed by older MCP clients.
-    const normalized: unknown = JSON.parse(JSON.stringify(payload));
-    const jsonPayload = isPlainObject(normalized) ? normalized : { data: normalized };
-    const response = responseEnvelope(jsonPayload);
-    const originalSize = JSON.stringify(response).length;
-    if (originalSize <= limit) return response;
-    if (resultDelivery && !signal?.aborted) {
-      try {
-        const stored = resultDelivery.publish(JSON.stringify(jsonPayload), limit, mutatingOperation === true);
-        if (stored) return stored;
-      } catch { /* Storage failure retains the explicit unavailable fallback. */ }
-    }
-    return deliveryFailure(oversizedResponse(jsonPayload, originalSize, limit), "RESPONSE_TOO_LARGE");
+    const shaped = options?.shape ? shapeResponse(data) : data;
+    const timezone = options?.timezone ?? getRequestContext().timezone ?? "UTC";
+    const converted = convertTimestampsToLocal(shaped, timezone, undefined, options?.preserveTimestamp);
+    return deliverPayload(isPlainObject(converted) ? converted : { data: converted ?? null }, limit);
   } catch {
     if (getRequestContext().mutatingOperation) {
       return deliveryFailure(completedMutationDeliveryError("INVALID_RESPONSE", limit), "INVALID_RESPONSE");

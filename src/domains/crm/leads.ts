@@ -1,15 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import {
-  buildParams,
-  dateFilterParams,
-  paginationParams,
-  sortParam,
-  toolError,
-  toolResult,
-} from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { buildParams, dateFilterParams, paginationParams, sortParam } from "../../utils.js";
 
 const leadStatusSchema = z.enum(["Open", "Dismissed", "Converted"]);
 
@@ -113,217 +106,130 @@ const leadFormSubmitSchema = z.object({
   summary: z.string().nullable().optional(),
 });
 
-
-export function registerLeadTools(client: ServiceTitanClient, registry: ToolRegistry): void {
-  registry.register({
+export function registerLeadTools(client: ServiceTitanClient, registry: ToolRegistrar): void {
+  registerApiTool(registry, {
     name: "crm_leads_get",
     domain: "crm",
     operation: "read",
     description: "Retrieve one CRM lead record by ID, including its customer and lead details. Use crm_leads_list to search by customer, status, prospect state, location fields, or date ranges.",
-    schema: leadIdSchema.shape,
-    handler: async (params) => {
-      const input = leadIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/leads/${input.id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: leadIdSchema,
+    request: (input) => client.get(`/tenant/{tenant}/leads/${input.id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_leads_update",
     domain: "crm",
     operation: "write",
     description: "Patch a lead",
     schema: leadUpdateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof leadUpdateSchema>;
-
-      try {
-        const data = await client.patch(`/tenant/{tenant}/leads/${input.id}`, input.payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(`/tenant/{tenant}/leads/${input.id}`, input.payload),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_leads_create",
     domain: "crm",
     operation: "write",
     description: "Create a lead",
     schema: leadCreateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof leadCreateSchema>;
-
-      try {
-        const data = await client.post("/tenant/{tenant}/leads", input.payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post("/tenant/{tenant}/leads", input.payload),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_leads_follow_ups_create",
     domain: "crm",
     operation: "write",
     description: "Create a follow-up for a lead",
     schema: leadCreateFollowUpSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof leadCreateFollowUpSchema>;
-
-      try {
-        const data = await client.post(`/tenant/{tenant}/leads/${input.id}/follow-up`, {
-          followUpDate: input.followUpDate,
-          text: input.text,
-          pinToTop: input.pinToTop,
-        });
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post(`/tenant/{tenant}/leads/${input.id}/follow-up`, {
+      followUpDate: input.followUpDate,
+      text: input.text,
+      pinToTop: input.pinToTop,
+    }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_leads_notes_create",
     domain: "crm",
     operation: "write",
     description: "Create a note for a lead",
     schema: leadCreateNoteSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof leadCreateNoteSchema>;
-
-      try {
-        const data = await client.post(`/tenant/{tenant}/leads/${input.id}/notes`, {
-          text: input.text,
-          isPinned: input.isPinned,
-        });
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post(`/tenant/{tenant}/leads/${input.id}/notes`, {
+      text: input.text,
+      isPinned: input.isPinned,
+    }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_leads_notes_list",
     domain: "crm",
     operation: "read",
     description: "List one page of notes attached to a known lead, optionally filtered by created or modified timestamps. Requires the lead ID.",
     schema: leadNotesListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof leadNotesListSchema>;
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/leads/${input.id}/notes`,
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      `/tenant/{tenant}/leads/${input.id}/notes`,
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_leads_list",
     domain: "crm",
     operation: "read",
     description: "Search CRM leads by IDs, customer, status, prospect state, customer location, or created and modified ranges. Returns one page; use crm_leads_get for a known ID.",
     schema: leadListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof leadListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/leads",
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            ids: input.ids,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            customerId: input.customerId,
-            isProspect: input.isProspect,
-            withoutCustomer: input.withoutCustomer,
-            status: input.status,
-            customerCity: input.customerCity,
-            customerState: input.customerState,
-            customerZip: input.customerZip,
-            customerCreatedOnOrAfter: input.customerCreatedOnOrAfter,
-            customerCreatedBefore: input.customerCreatedBefore,
-            customerModifiedOnOrAfter: input.customerModifiedOnOrAfter,
-            sort: input.sort,
-            genPermUrl: input.genPermUrl,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/leads",
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        ids: input.ids,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        customerId: input.customerId,
+        isProspect: input.isProspect,
+        withoutCustomer: input.withoutCustomer,
+        status: input.status,
+        customerCity: input.customerCity,
+        customerState: input.customerState,
+        customerZip: input.customerZip,
+        customerCreatedOnOrAfter: input.customerCreatedOnOrAfter,
+        customerCreatedBefore: input.customerCreatedBefore,
+        customerModifiedOnOrAfter: input.customerModifiedOnOrAfter,
+        sort: input.sort,
+        genPermUrl: input.genPermUrl,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_leads_dismiss",
     domain: "crm",
     operation: "write",
     description: "Dismiss a lead",
-    schema: leadIdSchema.extend({ dismissingReasonId: z.number().int() }).shape,
-    handler: async (params) => {
-      const input = leadIdSchema.extend({ dismissingReasonId: z.number().int() }).parse(params);
-
-      try {
-        const data = await client.post(`/tenant/{tenant}/leads/${input.id}/dismiss`, { dismissingReasonId: input.dismissingReasonId });
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: leadIdSchema.extend({ dismissingReasonId: z.number().int() }),
+    request: (input) => client.post(`/tenant/{tenant}/leads/${input.id}/dismiss`, { dismissingReasonId: input.dismissingReasonId }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_leads_form_submit",
     domain: "crm",
     operation: "write",
     description: "Submit a lead form",
-    schema: leadFormSubmitSchema.shape,
-    handler: async (params) => {
-      const input = leadFormSubmitSchema.parse(params);
-
-      try {
-        const data = await client.post(
-          "/tenant/{tenant}/leads/form",
-          buildParams(input),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: leadFormSubmitSchema,
+    request: (input) => client.post(
+      "/tenant/{tenant}/leads/form",
+      buildParams(input),
+    ),
   });
 }

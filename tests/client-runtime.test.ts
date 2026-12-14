@@ -208,6 +208,27 @@ describe("real Axios request boundaries", () => {
     expect(client.getMetrics().resourceAttempts).toBe(2);
   });
 
+  it.each([[429, 401], [401, 429]])("reuses the original query across a %i followed by a %i", async (first, second) => {
+    const statuses = [first, second];
+    const pages: number[] = [];
+    const complete = vi.fn();
+    const client = new ServiceTitanClient(config(), {
+      authAdapter: tokenAdapter,
+      onRequestComplete: complete,
+      adapter: async request => {
+        pages.push(request.params.page);
+        const status = statuses.shift();
+        if (status) throw rejection(request, status, { "retry-after": "0" });
+        return response(request, { id: 7 });
+      },
+    });
+    let page = 0;
+    await client.get("/tenant/{tenant}/customers", { get page() { return ++page; } });
+    expect(pages).toEqual([1, 1, 1]);
+    expect(complete).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ attempts: 3, status: 200 }));
+    expect(client.getMetrics()).toMatchObject({ retries401: 1, retries429: 1, activeRequests: 0, queuedRequests: 0 });
+  });
+
   it.each([500, 503, 0])("does not replay a potentially committed write after status %s", async (status) => {
     let attempts = 0;
     const client = new ServiceTitanClient(config(), {
@@ -371,6 +392,35 @@ describe("Retry-After and cancellation", () => {
 });
 
 describe("bounded request concurrency", () => {
+  it("preserves FIFO order when queued callers leave and new ones arrive", async () => {
+    const ready = deferred<void>();
+    const resume = deferred<void>();
+    const dispatched: number[] = [];
+    const client = new ServiceTitanClient(config(), {
+      maxConcurrentRequests: 1, maxQueuedRequests: 3, authAdapter: tokenAdapter,
+      adapter: async request => {
+        dispatched.push(request.params.page);
+        if (dispatched.length === 1) { ready.resolve(); await resume.promise; }
+        return response(request, {});
+      },
+    });
+    const read = (page: number) => client.get("/tenant/{tenant}/customers", { page });
+    const first = read(1);
+    await ready.promise;
+    const controller = new AbortController();
+    const second = read(2);
+    const third = withRequestContext({ signal: controller.signal }, () => read(3));
+    const fourth = read(4);
+    controller.abort();
+    await expect(third).rejects.toMatchObject({ details: { code: "CANCELLED" } });
+    const fifth = read(5);
+    expect(client.getMetrics()).toMatchObject({ activeRequests: 1, queuedRequests: 3 });
+    resume.resolve();
+    await Promise.all([first, second, fourth, fifth]);
+    expect(dispatched).toEqual([1, 2, 4, 5]);
+    expect(client.getMetrics()).toMatchObject({ activeRequests: 0, queuedRequests: 0 });
+  });
+
   it("bounds queued work during shared rate-limit waits as well as network requests", async () => {
     vi.useFakeTimers();
     const controller = new AbortController();

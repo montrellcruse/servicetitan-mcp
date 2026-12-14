@@ -317,3 +317,48 @@ describe("readiness compatibility manifests",()=>{
     expect(allowlistClient.get).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("readiness probe scheduling", () => {
+  it("bounds independent reads, shares paths and keeps the planned order despite different completion times", async () => {
+    const client = fakeClient();
+    const original = vi.mocked(client.get).getMockImplementation()!;
+    let active = 0;
+    let peak = 0;
+    vi.mocked(client.get).mockImplementation(async (path, query) => {
+      active++;
+      peak = Math.max(peak, active);
+      // Make the first probe in each phase finish after its peers.
+      if (path.endsWith("/customers") || path.endsWith("/reports/162")) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+      const result = await original(path, query);
+      active--;
+      return result;
+    });
+
+    const result = await checkReadiness(client, loadConfig(base));
+    expect(peak).toBe(4);
+    expect(active).toBe(0);
+    expect(client.get).toHaveBeenCalledTimes(31);
+    expect(result.status).toBe("ready");
+    expect((result.modules as { domain: string }[]).map(item => item.domain)).toEqual([
+      "crm", "dispatch", "scheduling", "accounting", "pricebook", "payroll", "memberships", "marketing",
+      "inventory", "people", "settings", "estimates", "reporting", "export",
+    ]);
+    expect((result.reports as { key: string }[]).map(item => item.key)).toEqual([...definitions.keys()]);
+  });
+
+  it("stops taking work from the queue as soon as a probe cancels the request", async () => {
+    const controller = new AbortController();
+    const client = fakeClient();
+    vi.mocked(client.get).mockImplementation(async () => {
+      await Promise.resolve();
+      controller.abort();
+      return { data: [] };
+    });
+    const run = withRequestContext({ signal: controller.signal }, () => checkReadiness(client, loadConfig(base)));
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    expect(vi.mocked(client.get).mock.calls.length).toBeLessThanOrEqual(4);
+    expect(vi.mocked(client.get).mock.calls.every(([path]) => !path.includes("/reports/"))).toBe(true);
+  });
+});

@@ -1,16 +1,9 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { officialRequestSchema } from "../../contracts/index.js";
-import {
-  buildParams,
-  dateFilterParams,
-  paginationParams,
-  sortParam,
-  toolError,
-  toolResult,
-} from "../../utils.js";
+import { buildParams, dateFilterParams, paginationParams, sortParam } from "../../utils.js";
 const purchaseOrderMarkupPayloadSchema = officialRequestSchema("PurchaseOrdersMarkup_Create") as z.AnyZodObject;
 
 const purchaseOrderMarkupIdSchema = z.object({
@@ -36,118 +29,72 @@ const purchaseOrderMarkupsListSchema = dateFilterParams(
 
 export function registerPurchaseOrderMarkupTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ) {
-  registry.register({
+  registerApiTool(registry, {
     name: "inventory_purchase_order_markups_create",
     domain: "inventory",
     operation: "write",
     description: "Create a purchase order markup",
-    schema: purchaseOrderMarkupPayloadSchema.shape,
-    handler: async (params) => {
-      const parsed = purchaseOrderMarkupPayloadSchema.parse(params);
-
-      try {
-        const data = await client.post(
-          "/tenant/{tenant}/purchase-order-markups",
-          parsed,
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: purchaseOrderMarkupPayloadSchema,
+    request: (input) => client.post(
+      "/tenant/{tenant}/purchase-order-markups",
+      input,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "inventory_purchase_order_markups_get",
     domain: "inventory",
     operation: "read",
     description: "Retrieve a purchase order markup by its ServiceTitan ID. Returns the single upstream record without pagination; use inventory_purchase_order_markups_list to search when the ID is unknown.",
-    schema: purchaseOrderMarkupIdSchema.shape,
-    handler: async (params) => {
-      const { id } = purchaseOrderMarkupIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/purchase-order-markups/${id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: purchaseOrderMarkupIdSchema,
+    request: ({ id }) => client.get(`/tenant/{tenant}/purchase-order-markups/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "inventory_purchase_order_markups_list",
     domain: "inventory",
     operation: "read",
     description: "List one requested page of purchase-order markup definitions, filterable by IDs and created or modified timestamps. Use inventory_purchase_order_markups_get for one known markup ID; use inventory_purchase_orders_list for purchase-order transactions.",
-    schema: purchaseOrderMarkupsListSchema.shape,
-    handler: async (params) => {
-      const parsed = purchaseOrderMarkupsListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/purchase-order-markups",
-          buildParams({
-            ids: parsed.ids,
-            createdBefore: parsed.createdBefore,
-            createdOnOrAfter: parsed.createdOnOrAfter,
-            modifiedBefore: parsed.modifiedBefore,
-            modifiedOnOrAfter: parsed.modifiedOnOrAfter,
-            page: parsed.page,
-            pageSize: parsed.pageSize,
-            includeTotal: parsed.includeTotal,
-            sort: parsed.sort,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: purchaseOrderMarkupsListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/purchase-order-markups",
+      buildParams({
+        ids: input.ids,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "inventory_purchase_order_markups_update",
     domain: "inventory",
     operation: "write",
     description: "Update a purchase order markup",
-    schema: purchaseOrderMarkupUpdateSchema.shape,
-    handler: async (params) => {
-      const parsed = purchaseOrderMarkupUpdateSchema.parse(params);
-      const { id, ...payload } = parsed;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/purchase-order-markups/${id}`,
-          payload,
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: purchaseOrderMarkupUpdateSchema,
+    request: ({ id, ...payload }) => client.patch(
+      `/tenant/{tenant}/purchase-order-markups/${id}`,
+      payload,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "inventory_purchase_order_markups_delete",
     domain: "inventory",
     operation: "delete",
     description: "Delete a purchase order markup",
-    schema: purchaseOrderMarkupIdSchema.shape,
-    handler: async (params) => {
-      const { id } = purchaseOrderMarkupIdSchema.parse(params);
-
-      try {
-        await client.delete(`/tenant/{tenant}/purchase-order-markups/${id}`);
-        return toolResult({ success: true, message: "Purchase order markup deleted" });
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    schema: purchaseOrderMarkupIdSchema,
+    request: async ({ id }) => {
+      await client.delete(`/tenant/{tenant}/purchase-order-markups/${id}`);
+      return { success: true, message: "Purchase order markup deleted" };
     },
   });
 }

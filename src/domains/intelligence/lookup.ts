@@ -6,13 +6,14 @@
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
+import { REFERENCE_TYPES } from "../../reference-data.js";
 import { referenceCache } from "../../cache.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { toolError, toolResult } from "../../utils.js";
 
 const lookupSchema = z.object({
   type: z
-    .enum(["technicians", "business-units", "payment-types", "membership-types"])
+    .enum(REFERENCE_TYPES)
     .describe("Type of reference data to look up"),
   search: z
     .string()
@@ -20,82 +21,9 @@ const lookupSchema = z.object({
     .describe("Search by name (partial match). Omit to list all."),
 });
 
-type GenericRecord = Record<string, unknown>;
-
-function extractId(record: GenericRecord): number | undefined {
-  const raw =
-    record.id ??
-    record.technicianId ??
-    record.businessUnitId ??
-    record.paymentTypeId ??
-    record.membershipTypeId;
-
-  if (typeof raw === "number" && Number.isFinite(raw)) {
-    return Math.trunc(raw);
-  }
-
-  if (typeof raw === "string" && raw.trim().length > 0) {
-    const parsed = Number.parseInt(raw, 10);
-    return Number.isFinite(parsed) ? parsed : undefined;
-  }
-
-  return undefined;
-}
-
-function extractName(record: GenericRecord): string | null {
-  for (const key of ["name", "displayName", "fullName"]) {
-    const value = record[key];
-    if (typeof value === "string" && value.trim().length > 0) {
-      return value.trim();
-    }
-  }
-
-  const first = typeof record.firstName === "string" ? record.firstName.trim() : "";
-  const last = typeof record.lastName === "string" ? record.lastName.trim() : "";
-  const combined = `${first} ${last}`.trim();
-  return combined.length > 0 ? combined : null;
-}
-
-function isActive(record: GenericRecord): boolean {
-  if (typeof record.active === "boolean") {
-    return record.active;
-  }
-
-  return true;
-}
-
-interface SummaryItem {
-  id: number;
-  name: string;
-  active: boolean;
-}
-
-function summarize(records: GenericRecord[]): SummaryItem[] {
-  const items: SummaryItem[] = [];
-
-  for (const record of records) {
-    const id = extractId(record);
-    const name = extractName(record);
-    if (id !== undefined && name !== null) {
-      items.push({ id, name, active: isActive(record) });
-    }
-  }
-
-  return items.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-function filterByName(items: SummaryItem[], search: string): SummaryItem[] {
-  const query = search.trim().toLowerCase();
-  if (query.length === 0) {
-    return items;
-  }
-
-  return items.filter((item) => item.name.toLowerCase().includes(query));
-}
-
 export function registerIntelligenceLookupTool(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
   registry.register({
     name: "intel_lookup",
@@ -111,29 +39,7 @@ export function registerIntelligenceLookupTool(
     handler: async (params) => {
       try {
         const input = lookupSchema.parse(params);
-        let records: GenericRecord[];
-
-        switch (input.type) {
-          case "technicians":
-            records = await referenceCache.getTechnicians(client);
-            break;
-          case "business-units":
-            records = await referenceCache.getBusinessUnits(client);
-            break;
-          case "payment-types":
-            records = await referenceCache.getPaymentTypes(client);
-            break;
-          case "membership-types":
-            records = await referenceCache.getMembershipTypes(client);
-            break;
-        }
-
-        let items = summarize(records);
-
-        if (input.search) {
-          items = filterByName(items, input.search);
-        }
-
+        const items = await referenceCache.lookup(client, input.type, input.search);
         return toolResult({
           type: input.type,
           search: input.search ?? null,

@@ -1,15 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import {
-  activeFilterParam,
-  buildParams,
-  dateFilterParams,
-  paginationParams,
-  toolError,
-  toolResult,
-} from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { activeFilterParam, buildParams, dateFilterParams, paginationParams } from "../../utils.js";
 
 const businessUnitUpdateSchema = z.object({
   name: z.string().optional().describe("Business unit name"),
@@ -42,11 +35,12 @@ const businessUnitListSchema = dateFilterParams(
     }),
   ),
 );
+
 export function registerBusinessUnitTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "settings_business_units_get",
     domain: "settings",
     operation: "read",
@@ -59,43 +53,22 @@ export function registerBusinessUnitTools(
         .optional()
         .describe("External data application GUID"),
     },
-    handler: async (params) => {
-      const { id, externalDataApplicationGuid } = params as {
-        id: number;
-        externalDataApplicationGuid?: string;
-      };
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/business-units/${id}`,
-          buildParams({ externalDataApplicationGuid }),
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id, externalDataApplicationGuid }) => client.get(
+      `/tenant/{tenant}/business-units/${id}`,
+      buildParams({ externalDataApplicationGuid }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "settings_business_units_list",
     domain: "settings",
     operation: "read",
     description: "List one requested page of business units, optionally filtered by IDs, name, active state, dates, or external-data application. Use the get tool for one known ID or the export feed for synchronization.",
     schema: businessUnitListSchema.shape,
-    handler: async (params) => {
-      const query = buildParams(params as Record<string, unknown>);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/business-units`, query);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(`/tenant/{tenant}/business-units`, buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "settings_business_units_update",
     domain: "settings",
     operation: "write",
@@ -104,18 +77,6 @@ export function registerBusinessUnitTools(
       id: z.number().int().describe("Business unit ID"),
       body: businessUnitUpdateSchema.describe("Business unit update payload"),
     },
-    handler: async (params) => {
-      const { id, body } = params as {
-        id: number;
-        body: z.infer<typeof businessUnitUpdateSchema>;
-      };
-
-      try {
-        const data = await client.patch(`/tenant/{tenant}/business-units/${id}`, buildParams(body));
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id, body }) => client.patch(`/tenant/{tenant}/business-units/${id}`, buildParams(body)),
   });
 }

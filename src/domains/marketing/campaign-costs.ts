@@ -1,8 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import { buildParams, paginationParams, sortParam, toolError, toolResult } from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { buildParams, paginationParams, sortParam } from "../../utils.js";
 
 const campaignCostPayloadSchema = z.object({
   year: z.number().int().optional().describe("Cost year"),
@@ -35,123 +35,64 @@ const campaignCostsListSchema = paginationParams(
     ...sortParam(["Id", "Date"]),
   }),
 );
-function registerCampaignCostListTool(
-  client: ServiceTitanClient,
-  registry: ToolRegistry,
-  name: "marketing_campaign_costs_list",
-  description: string,
-): void {
-  registry.register({
-    name,
-    domain: "marketing",
-    operation: "read",
-    description,
-    schema: campaignCostsListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof campaignCostsListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/costs",
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            year: input.year,
-            month: input.month,
-            campaignId: input.campaignId,
-            sort: input.sort,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
-  });
-}
 
 export function registerMarketingCampaignCostTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registerCampaignCostListTool(
-    client,
-    registry,
-    "marketing_campaign_costs_list",
-    "Search campaign costs across campaigns by campaign ID, year, or month. Returns one page; use marketing_campaigns_costs_list when a specific campaign ID is the required path scope.",
-  );
+  registerApiTool(registry, {
+    name: "marketing_campaign_costs_list",
+    domain: "marketing",
+    operation: "read",
+    description: "Search campaign costs across campaigns by campaign ID, year, or month. Returns one page; use marketing_campaigns_costs_list when a specific campaign ID is the required path scope.",
+    schema: campaignCostsListSchema.shape,
+    request: (input) => client.get(
+      "/tenant/{tenant}/costs",
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        year: input.year,
+        month: input.month,
+        campaignId: input.campaignId,
+        sort: input.sort,
+      }),
+    ),
+  });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_campaign_costs_create",
     domain: "marketing",
     operation: "write",
     description: "Create a campaign cost",
     schema: campaignCostCreateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof campaignCostCreateSchema>;
-
-      try {
-        const data = await client.post("/tenant/{tenant}/costs", input);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post("/tenant/{tenant}/costs", input),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_campaign_costs_get",
     domain: "marketing",
     operation: "read",
     description: "Retrieve one campaign-cost record by cost ID. Use marketing_campaign_costs_list to search when the cost ID is unknown.",
     schema: campaignCostIdSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof campaignCostIdSchema>;
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/costs/${input.id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(`/tenant/{tenant}/costs/${input.id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_campaign_costs_update",
     domain: "marketing",
     operation: "write",
     description: "Update a campaign cost",
     schema: campaignCostUpdateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof campaignCostUpdateSchema>;
-
-      try {
-        const data = await client.patch(`/tenant/{tenant}/costs/${input.id}`, input.payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(`/tenant/{tenant}/costs/${input.id}`, input.payload),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_campaign_costs_delete",
     domain: "marketing",
     operation: "delete",
     description: "Delete a campaign cost",
     schema: campaignCostIdSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof campaignCostIdSchema>;
-
-      try {
-        const data = await client.delete(`/tenant/{tenant}/costs/${input.id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.delete(`/tenant/{tenant}/costs/${input.id}`),
   });
 }

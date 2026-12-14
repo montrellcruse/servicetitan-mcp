@@ -307,7 +307,7 @@ describe("SSE transport HTTP handler", () => {
     expect(res.headers["content-type"]).toBe("text/event-stream");
     expect(res.headers["cache-control"]).toBe("no-cache");
     expect(res.headers["x-accel-buffering"]).toBe("no");
-    expect(serverInstances[0]?.connect).toHaveBeenCalledWith(transport);
+    expect(serverInstances.at(-1)?.connect).toHaveBeenCalledWith(transport);
   });
 
   it("POST /messages routes to transport.handlePostMessage", async () => {
@@ -452,8 +452,25 @@ describe("SSE transport HTTP handler", () => {
     );
   });
 
+  it("drops a message if its stream was replaced during upload", async () => {
+    const headers = { "x-api-key": TEST_API_KEY };
+    await dispatch({ url: "/sse", headers });
+    const previous = transportInstances.at(-1)!;
+    const req = createRequest({ method: "POST", url: `/messages?sessionId=${previous.sessionId}`, headers });
+    const res = new MockResponse();
+    req[Symbol.asyncIterator] = async function* () {
+      yield Buffer.from('{"jsonrpc":"2.0",');
+      await dispatch({ url: "/sse", headers });
+      yield Buffer.from('"id":4,"method":"ping"}');
+    };
+    const handler = await waitForHandler();
+    await handler(req, res as unknown as ServerResponse);
+    expect(res.statusCode).toBe(404);
+    expect(previous.handlePostMessage).not.toHaveBeenCalled();
+    expect(transportInstances.at(-1)?.handlePostMessage).not.toHaveBeenCalled();
+  });
+
   it("ignores a stale disconnect from the previously active transport", async () => {
-    const closeSpy = vi.spyOn(serverInstances[0]!, "close");
     await dispatch({
       method: "GET",
       url: "/sse",
@@ -461,6 +478,8 @@ describe("SSE transport HTTP handler", () => {
     });
 
     const firstTransport = transportInstances.at(-1);
+    const firstServer = serverInstances.at(-1)!;
+    const closePrevious = vi.spyOn(firstServer, "close");
     expect(firstTransport).toBeDefined();
 
     await dispatch({
@@ -470,14 +489,18 @@ describe("SSE transport HTTP handler", () => {
     });
 
     const secondTransport = transportInstances.at(-1);
+    const secondServer = serverInstances.at(-1)!;
+    const closeCurrent = vi.spyOn(secondServer, "close");
     expect(secondTransport).toBeDefined();
     expect(secondTransport?.sessionId).not.toBe(firstTransport?.sessionId);
+    expect(secondServer).not.toBe(firstServer);
+    expect(closePrevious).toHaveBeenCalledTimes(1);
 
-    const closeCallsBefore = closeSpy.mock.calls.length ?? 0;
     firstTransport!.emitClose();
     await Promise.resolve();
 
-    expect(closeSpy.mock.calls.length).toBe(closeCallsBefore);
+    expect(closePrevious).toHaveBeenCalledTimes(1);
+    expect(closeCurrent).not.toHaveBeenCalled();
 
     const { res } = await dispatch({
       method: "POST",

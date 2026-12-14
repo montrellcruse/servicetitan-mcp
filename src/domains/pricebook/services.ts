@@ -1,15 +1,13 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 import { serviceCreateInputSchema, serviceUpdateInputSchema } from "./schemas.js";
 
@@ -44,8 +42,9 @@ const servicesListSchema = dateFilterParams(
     }),
   ),
 );
-export function registerServiceTools(client: ServiceTitanClient, registry: ToolRegistry): void {
-  registry.register({
+
+export function registerServiceTools(client: ServiceTitanClient, registry: ToolRegistrar): void {
+  registerApiTool(registry, {
     name: "pricebook_services_get",
     domain: "pricebook",
     operation: "read",
@@ -58,94 +57,64 @@ export function registerServiceTools(client: ServiceTitanClient, registry: ToolR
         .optional()
         .describe("External data application GUID"),
     },
-    handler: async (params) => {
-      const { id, externalDataApplicationGuid } = params as {
-        id: number;
-        externalDataApplicationGuid?: string;
-      };
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/services/${id}`,
-          buildParams({ externalDataApplicationGuid }),
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id, externalDataApplicationGuid }) => client.get(
+      `/tenant/{tenant}/services/${id}`,
+      buildParams({ externalDataApplicationGuid }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "pricebook_services_list",
     domain: "pricebook",
     operation: "read",
     description: "List one requested page of service pricebook items using IDs, active state, created or modified timestamps, and external-data mappings. Use pricebook_services_get for one known item; use estimates or invoices for services quoted or sold on customer transactions.",
     schema: servicesListSchema.shape,
-    handler: async (params) => {
-      const query = buildParams(params as Record<string, unknown>);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/services`, query);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(`/tenant/{tenant}/services`, buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "pricebook_services_create",
     domain: "pricebook",
     operation: "write",
     description: "Create a service pricebook item",
     schema: serviceCreateInputSchema.shape,
-    handler: async (params) => {
-      const body = params as z.infer<typeof serviceCreateInputSchema>;
-
-      try {
-        const data = await client.post(`/tenant/{tenant}/services`, {
-          code: body.code,
-          displayName: body.displayName,
-          description: body.description,
-          warranty:
-            body.warrantyDuration !== undefined || body.warrantyDescription !== undefined
-              ? {
-                  duration: body.warrantyDuration,
-                  description: body.warrantyDescription,
-                }
-              : undefined,
-          categories: body.categoryIds?.map((id) => ({ id })),
-          price: body.price,
-          memberPrice: body.memberPrice,
-          addOnPrice: body.addOnPrice,
-          addOnMemberPrice: body.addOnMemberPrice,
-          taxable: body.taxable,
-          account: body.account,
-          hours: body.hours,
-          isLabor: body.isLabor,
-          recommendations: body.recommendationIds,
-          upgrades: body.upgradeIds,
-          active: body.active,
-          crossSaleGroup: body.crossSaleGroup,
-          paysCommission: body.paysCommission,
-          bonus: body.bonus,
-          commissionBonus: body.commissionBonus,
-          source: body.source,
-          externalId: body.externalId,
-          externalData: body.externalData,
-          businessUnitId: body.businessUnitId,
-          cost: body.cost,
-          soldByCommission: body.soldByCommission,
-        });
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (body) => client.post(`/tenant/{tenant}/services`, {
+      code: body.code,
+      displayName: body.displayName,
+      description: body.description,
+      warranty:
+        body.warrantyDuration !== undefined || body.warrantyDescription !== undefined
+          ? {
+              duration: body.warrantyDuration,
+              description: body.warrantyDescription,
+            }
+          : undefined,
+      categories: body.categoryIds?.map((id) => ({ id })),
+      price: body.price,
+      memberPrice: body.memberPrice,
+      addOnPrice: body.addOnPrice,
+      addOnMemberPrice: body.addOnMemberPrice,
+      taxable: body.taxable,
+      account: body.account,
+      hours: body.hours,
+      isLabor: body.isLabor,
+      recommendations: body.recommendationIds,
+      upgrades: body.upgradeIds,
+      active: body.active,
+      crossSaleGroup: body.crossSaleGroup,
+      paysCommission: body.paysCommission,
+      bonus: body.bonus,
+      commissionBonus: body.commissionBonus,
+      source: body.source,
+      externalId: body.externalId,
+      externalData: body.externalData,
+      businessUnitId: body.businessUnitId,
+      cost: body.cost,
+      soldByCommission: body.soldByCommission,
+    }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "pricebook_services_update",
     domain: "pricebook",
     operation: "write",
@@ -154,55 +123,43 @@ export function registerServiceTools(client: ServiceTitanClient, registry: ToolR
       id: z.number().int().describe("Service ID"),
       body: serviceUpdateInputSchema,
     },
-    handler: async (params) => {
-      const { id, body } = params as {
-        id: number;
-        body: z.infer<typeof serviceUpdateInputSchema>;
-      };
-
-      try {
-        const data = await client.patch(`/tenant/{tenant}/services/${id}`, {
-          code: body.code,
-          displayName: body.displayName,
-          description: body.description,
-          warranty:
-            body.warrantyDuration !== undefined || body.warrantyDescription !== undefined
-              ? {
-                  duration: body.warrantyDuration,
-                  description: body.warrantyDescription,
-                }
-              : undefined,
-          categories: body.categoryIds?.map((categoryId) => ({ id: categoryId })),
-          price: body.price,
-          memberPrice: body.memberPrice,
-          addOnPrice: body.addOnPrice,
-          addOnMemberPrice: body.addOnMemberPrice,
-          taxable: body.taxable,
-          account: body.account,
-          hours: body.hours,
-          isLabor: body.isLabor,
-          recommendations: body.recommendationIds,
-          upgrades: body.upgradeIds,
-          active: body.active,
-          crossSaleGroup: body.crossSaleGroup,
-          paysCommission: body.paysCommission,
-          bonus: body.bonus,
-          commissionBonus: body.commissionBonus,
-          source: body.source,
-          externalId: body.externalId,
-          externalData: body.externalData,
-          businessUnitId: body.businessUnitId,
-          cost: body.cost,
-          soldByCommission: body.soldByCommission,
-        });
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id, body }) => client.patch(`/tenant/{tenant}/services/${id}`, {
+      code: body.code,
+      displayName: body.displayName,
+      description: body.description,
+      warranty:
+        body.warrantyDuration !== undefined || body.warrantyDescription !== undefined
+          ? {
+              duration: body.warrantyDuration,
+              description: body.warrantyDescription,
+            }
+          : undefined,
+      categories: body.categoryIds?.map((categoryId) => ({ id: categoryId })),
+      price: body.price,
+      memberPrice: body.memberPrice,
+      addOnPrice: body.addOnPrice,
+      addOnMemberPrice: body.addOnMemberPrice,
+      taxable: body.taxable,
+      account: body.account,
+      hours: body.hours,
+      isLabor: body.isLabor,
+      recommendations: body.recommendationIds,
+      upgrades: body.upgradeIds,
+      active: body.active,
+      crossSaleGroup: body.crossSaleGroup,
+      paysCommission: body.paysCommission,
+      bonus: body.bonus,
+      commissionBonus: body.commissionBonus,
+      source: body.source,
+      externalId: body.externalId,
+      externalData: body.externalData,
+      businessUnitId: body.businessUnitId,
+      cost: body.cost,
+      soldByCommission: body.soldByCommission,
+    }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "pricebook_services_delete",
     domain: "pricebook",
     operation: "delete",
@@ -210,15 +167,9 @@ export function registerServiceTools(client: ServiceTitanClient, registry: ToolR
     schema: {
       id: z.number().int().describe("Service ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        await client.delete(`/tenant/{tenant}/services/${id}`);
-        return toolResult({ success: true, message: "Service deleted successfully." });
-      } catch (error) {
-        return toolError(error);
-      }
+    request: async ({ id }) => {
+      await client.delete(`/tenant/{tenant}/services/${id}`);
+      return { success: true, message: "Service deleted successfully." };
     },
   });
 }

@@ -72,6 +72,32 @@ describe("TtlCache", () => {
     cache.set("key", "second");
     expect(cache.get("key")).toBe("second");
   });
+
+  it("reclaims expired entries before evicting the oldest live write", () => {
+    const cache = new TtlCache<number>(100, 2);
+    cache.set("old", 1, 100, 0);
+    cache.set("short", 2, 5, 1);
+    cache.set("fresh", 3, 100, 6);
+    expect(cache.get("old", 6)).toBe(1);
+    expect(cache.has("short", 6)).toBe(false);
+    cache.set("old", 4, 100, 7);
+    cache.set("new", 5, 100, 8);
+    expect(cache.has("fresh", 8)).toBe(false);
+    expect(cache.get("old", 8)).toBe(4);
+    expect(cache.get("new", 8)).toBe(5);
+  });
+
+  it("distinguishes a cached undefined value from a missing entry", () => {
+    const cache = new TtlCache<undefined>(10);
+    cache.set("empty", undefined);
+    expect(cache.has("empty")).toBe(true);
+    vi.advanceTimersByTime(10);
+    expect(cache.has("empty")).toBe(false);
+  });
+
+  it.each([0, -1, 1.5, NaN])("rejects invalid capacity %s", limit => {
+    expect(() => new TtlCache(100, limit)).toThrow("maxEntries");
+  });
 });
 
 // ---------------------------------------------------------------------------

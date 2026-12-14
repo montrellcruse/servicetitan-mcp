@@ -93,7 +93,7 @@ if (unresolvedRequestRefs.length) throw new Error(`Request schemas contain unres
 const archiveSha256 = createHash("sha256").update(readFileSync(archive)).digest("hex");
 const header = `// Generated from docs/contracts/official-openapi-2026-09-04.tar.gz.\n// Archive SHA-256: ${archiveSha256}\n// Run: node scripts/generate-contract-manifest.mjs\nimport type { OfficialOperationContract } from "./types.js";\n\n`;
 mkdirSync(join(repo, "src/contracts"), { recursive: true });
-writeFileSync(output, `${header}export const OFFICIAL_OPERATIONS: readonly OfficialOperationContract[] = Object.freeze(${JSON.stringify(operations, null, 2)});\n`);
+writeFileSync(output, `${header}const operations: OfficialOperationContract[] = ${JSON.stringify(operations, null, 2)};\nexport const OFFICIAL_OPERATIONS = /* @__PURE__ */ Object.freeze(operations);\n`);
 const routes = [...new Map(operations.map(({ document, moduleBasePath, path }) => [`${moduleBasePath}\u0000${path}`, { document, moduleBasePath, path }])).values()]
   .sort((a, b) => b.path.length - a.path.length || a.moduleBasePath.localeCompare(b.moduleBasePath));
 writeFileSync(routeOutput, `// Generated from the pinned official OpenAPI archive.\n// Archive SHA-256: ${archiveSha256}\nexport const OFFICIAL_ROUTES = ${JSON.stringify(routes, null, 2)} as const;\n`);

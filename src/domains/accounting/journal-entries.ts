@@ -1,8 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import { buildParams, dateFilterParams, paginationParams, sortParam, toolError, toolResult } from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { buildParams, dateFilterParams, paginationParams, sortParam } from "../../utils.js";
 
 const journalEntryIdSchema = z.object({
   id: z.string().uuid().describe("Journal entry UUID"),
@@ -139,7 +139,6 @@ const journalEntrySyncSchema = z.object({
   customFields: z.record(z.string()).optional(),
 });
 
-
 function customFieldParams(customField?: Record<string, string>): Record<string, string> {
   if (!customField) {
     return {};
@@ -152,150 +151,104 @@ function customFieldParams(customField?: Record<string, string>): Record<string,
 
 export function registerJournalEntryTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_journal_entries_get_summary",
     domain: "accounting",
     operation: "read",
     description: "Retrieve journal-entry summary rows for the requested journal-entry IDs. Use this for header-level accounting totals; use accounting_journal_entries_get_details for the corresponding line-level detail rows.",
     schema: journalEntryPagingSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof journalEntryPagingSchema>;
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/journal-entries/${input.id}/summary`,
-          buildParams({
-            pageSize: input.pageSize,
-            page: input.page,
-            includeTotal: input.includeTotal,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      `/tenant/{tenant}/journal-entries/${input.id}/summary`,
+      buildParams({
+        pageSize: input.pageSize,
+        page: input.page,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_journal_entries_get_details",
     domain: "accounting",
     operation: "read",
     description: "Retrieve journal-entry detail rows for the requested journal-entry IDs. Use this for line-level account and amount detail; use accounting_journal_entries_get_summary for header-level totals.",
     schema: journalEntryPagingSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof journalEntryPagingSchema>;
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/journal-entries/${input.id}/details`,
-          buildParams({
-            pageSize: input.pageSize,
-            page: input.page,
-            includeTotal: input.includeTotal,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      `/tenant/{tenant}/journal-entries/${input.id}/details`,
+      buildParams({
+        pageSize: input.pageSize,
+        page: input.page,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_journal_entries_list",
     domain: "accounting",
     operation: "read",
     description: "List one requested page of journal-entry headers using IDs, numbers, sync status, posted dates, and created or modified timestamps. Use this to discover entry IDs, then choose accounting_journal_entries_get_summary for summary rows or accounting_journal_entries_get_details for line-level rows.",
     schema: journalEntryListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof journalEntryListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/journal-entries",
-          buildParams({
-            ids: input.ids,
-            exportedFrom: input.exportedFrom,
-            exportedTo: input.exportedTo,
-            postedFrom: input.postedFrom,
-            postedTo: input.postedTo,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            exportedBy: input.exportedBy,
-            name: input.name,
-            numberFrom: input.numberFrom,
-            numberTo: input.numberTo,
-            statuses: input.statuses,
-            syncStatuses: input.syncStatuses,
-            transactionPostedFrom: input.transactionPostedFrom,
-            transactionPostedTo: input.transactionPostedTo,
-            businessUnitIds: input.businessUnitIds,
-            serviceAgreementIds: input.serviceAgreementIds,
-            customerName: input.customerName,
-            locationName: input.locationName,
-            vendorName: input.vendorName,
-            inventoryLocationName: input.inventoryLocationName,
-            refNumber: input.refNumber,
-            transactionTypes: input.transactionTypes,
-            ...customFieldParams(input.customField),
-            sort: input.sort,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/journal-entries",
+      buildParams({
+        ids: input.ids,
+        exportedFrom: input.exportedFrom,
+        exportedTo: input.exportedTo,
+        postedFrom: input.postedFrom,
+        postedTo: input.postedTo,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        exportedBy: input.exportedBy,
+        name: input.name,
+        numberFrom: input.numberFrom,
+        numberTo: input.numberTo,
+        statuses: input.statuses,
+        syncStatuses: input.syncStatuses,
+        transactionPostedFrom: input.transactionPostedFrom,
+        transactionPostedTo: input.transactionPostedTo,
+        businessUnitIds: input.businessUnitIds,
+        serviceAgreementIds: input.serviceAgreementIds,
+        customerName: input.customerName,
+        locationName: input.locationName,
+        vendorName: input.vendorName,
+        inventoryLocationName: input.inventoryLocationName,
+        refNumber: input.refNumber,
+        transactionTypes: input.transactionTypes,
+        ...customFieldParams(input.customField),
+        sort: input.sort,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_journal_entries_update",
     domain: "accounting",
     operation: "write",
     description: "Patch a journal entry",
     schema: journalEntryUpdateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof journalEntryUpdateSchema>;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/journal-entries/${input.id}`,
-          input.payload,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(
+      `/tenant/{tenant}/journal-entries/${input.id}`,
+      input.payload,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_journal_entries_sync_update",
     domain: "accounting",
     operation: "write",
     description: "Trigger journal entry sync update",
-    schema: journalEntrySyncSchema.shape,
-    handler: async (params) => {
-      const input = journalEntrySyncSchema.parse(params);
-      const { id, ...body } = input;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/journal-entries/${id}/sync`,
-          body,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: journalEntrySyncSchema,
+    request: ({ id, ...body }) => client.patch(
+      `/tenant/{tenant}/journal-entries/${id}/sync`,
+      body,
+    ),
   });
 }

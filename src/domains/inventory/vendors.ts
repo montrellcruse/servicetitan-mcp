@@ -1,7 +1,7 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { officialRequestSchema } from "../../contracts/index.js";
 import {
   activeFilterParam,
@@ -9,8 +9,6 @@ import {
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 const vendorPayloadSchema = officialRequestSchema("Vendors_Create") as z.AnyZodObject;
 
@@ -65,107 +63,67 @@ const vendorsListSchema = dateFilterParams(
   ),
 );
 
-export function registerVendorTools(client: ServiceTitanClient, registry: ToolRegistry) {
-  registry.register({
+export function registerVendorTools(client: ServiceTitanClient, registry: ToolRegistrar) {
+  registerApiTool(registry, {
     name: "inventory_vendors_create",
     domain: "inventory",
     operation: "write",
     description: "Create a vendor",
-    schema: vendorPayloadSchema.shape,
-    handler: async (params) => {
-      const parsed = vendorPayloadSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/vendors", parsed);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: vendorPayloadSchema,
+    request: (input) => client.post("/tenant/{tenant}/vendors", input),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "inventory_vendors_get",
     domain: "inventory",
     operation: "read",
     description: "Retrieve a vendor by its ServiceTitan ID. Returns the single upstream record without pagination; use inventory_vendors_list to search when the ID is unknown.",
-    schema: vendorGetSchema.shape,
-    handler: async (params) => {
-      const parsed = vendorGetSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/vendors/${parsed.id}`,
-          buildParams({
-            externalDataApplicationGuid: parsed.externalDataApplicationGuid,
-            externalDataKey: parsed.externalDataKey,
-            externalDataValues: parsed.externalDataValues,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: vendorGetSchema,
+    request: (input) => client.get(
+      `/tenant/{tenant}/vendors/${input.id}`,
+      buildParams({
+        externalDataApplicationGuid: input.externalDataApplicationGuid,
+        externalDataKey: input.externalDataKey,
+        externalDataValues: input.externalDataValues,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "inventory_vendors_list",
     domain: "inventory",
     operation: "read",
     description: "List one requested page of inventory vendors using IDs, active state, created or modified timestamps, and external-data mapping filters. Use inventory_vendors_get for one known vendor; use inventory_purchase_orders_list for purchase-order records.",
-    schema: vendorsListSchema.shape,
-    handler: async (params) => {
-      const parsed = vendorsListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/vendors",
-          buildParams({
-            ids: parsed.ids,
-            active: parsed.active,
-            externalDataApplicationGuid: parsed.externalDataApplicationGuid,
-            externalDataKey: parsed.externalDataKey,
-            externalDataValues: parsed.externalDataValues,
-            createdBefore: parsed.createdBefore,
-            createdOnOrAfter: parsed.createdOnOrAfter,
-            modifiedBefore: parsed.modifiedBefore,
-            modifiedOnOrAfter: parsed.modifiedOnOrAfter,
-            page: parsed.page,
-            pageSize: parsed.pageSize,
-            includeTotal: parsed.includeTotal,
-            sort: parsed.sort,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: vendorsListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/vendors",
+      buildParams({
+        ids: input.ids,
+        active: input.active,
+        externalDataApplicationGuid: input.externalDataApplicationGuid,
+        externalDataKey: input.externalDataKey,
+        externalDataValues: input.externalDataValues,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "inventory_vendors_update",
     domain: "inventory",
     operation: "write",
     description: "Update a vendor",
-    schema: vendorUpdateSchema.shape,
-    handler: async (params) => {
-      const parsed = vendorUpdateSchema.parse(params);
-      const { id, ...payload } = parsed;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/vendors/${id}`,
-          payload,
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: vendorUpdateSchema,
+    request: ({ id, ...payload }) => client.patch(
+      `/tenant/{tenant}/vendors/${id}`,
+      payload,
+    ),
   });
 }

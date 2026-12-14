@@ -1,16 +1,9 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { officialRequestSchema } from "../../contracts/index.js";
-import {
-  buildParams,
-  dateFilterParams,
-  paginationParams,
-  sortParam,
-  toolError,
-  toolResult,
-} from "../../utils.js";
+import { buildParams, dateFilterParams, paginationParams, sortParam } from "../../utils.js";
 const transferUpdateSchema = (officialRequestSchema("Transfers_Update") as z.AnyZodObject).extend({
   id: z.number().int().describe("Transfer ID"),
 });
@@ -74,94 +67,66 @@ const updateCustomFieldsSchema = officialRequestSchema("Transfers_UpdateCustomFi
 
 export function registerTransferTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "inventory_transfers_update_custom_fields",
     domain: "inventory",
     operation: "write",
     description: "Update transfer custom fields",
-    schema: updateCustomFieldsSchema.shape,
-    handler: async (params) => {
-      const input = updateCustomFieldsSchema.parse(params);
-
-      try {
-        const data = await client.patch(
-          "/tenant/{tenant}/transfers/custom-fields",
-          input,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: updateCustomFieldsSchema,
+    request: (input) => client.patch(
+      "/tenant/{tenant}/transfers/custom-fields",
+      input,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "inventory_transfers_update",
     domain: "inventory",
     operation: "write",
     description: "Update a transfer",
-    schema: transferUpdateSchema.shape,
-    handler: async (params) => {
-      const parsed = transferUpdateSchema.parse(params);
-      const { id, ...payload } = parsed;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/transfers/${id}`,
-          payload,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: transferUpdateSchema,
+    request: ({ id, ...payload }) => client.patch(
+      `/tenant/{tenant}/transfers/${id}`,
+      payload,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "inventory_transfers_list",
     domain: "inventory",
     operation: "read",
     description: "List one requested page of inventory transfers using IDs, number, status, transfer type, source and destination locations, dates, sync status, and external-data filters. Use this for stock moved between locations; use inventory_returns_list for stock returned to a vendor.",
-    schema: transfersListSchema.shape,
-    handler: async (params) => {
-      const input = transfersListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/transfers",
-          buildParams({
-            ids: input.ids,
-            statuses: input.statuses,
-            number: input.number,
-            referenceNumber: input.referenceNumber,
-            batchId: input.batchId,
-            transferTypeIds: input.transferTypeIds,
-            fromLocationIds: input.fromLocationIds,
-            toLocationIds: input.toLocationIds,
-            syncStatuses: input.syncStatuses,
-            "customFields.Fields": input.customFieldsFields,
-            "customFields.Operator": input.customFieldsOperator,
-            dateOnOrAfter: input.dateOnOrAfter,
-            dateBefore: input.dateBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            createdBefore: input.createdBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            externalDataApplicationGuid: input.externalDataApplicationGuid,
-            externalDataKey: input.externalDataKey,
-            externalDataValues: input.externalDataValues,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            sort: input.sort,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: transfersListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/transfers",
+      buildParams({
+        ids: input.ids,
+        statuses: input.statuses,
+        number: input.number,
+        referenceNumber: input.referenceNumber,
+        batchId: input.batchId,
+        transferTypeIds: input.transferTypeIds,
+        fromLocationIds: input.fromLocationIds,
+        toLocationIds: input.toLocationIds,
+        syncStatuses: input.syncStatuses,
+        "customFields.Fields": input.customFieldsFields,
+        "customFields.Operator": input.customFieldsOperator,
+        dateOnOrAfter: input.dateOnOrAfter,
+        dateBefore: input.dateBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        createdBefore: input.createdBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        externalDataApplicationGuid: input.externalDataApplicationGuid,
+        externalDataKey: input.externalDataKey,
+        externalDataValues: input.externalDataValues,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        sort: input.sort,
+      }),
+    ),
   });
 }

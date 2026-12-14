@@ -1,15 +1,13 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 const recurringServiceEventStatusEnum = z.enum([
   "NotAttempted",
@@ -127,208 +125,131 @@ const recurringServiceTypesListSchema = dateFilterParams(
 
 export function registerRecurringServiceTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ) {
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_recurring_services_get",
     domain: "memberships",
     operation: "read",
     description: "Retrieve a recurring service by its ServiceTitan ID. Returns the single upstream record without pagination; use memberships_recurring_services_list to search when the ID is unknown.",
-    schema: recurringServiceIdSchema.shape,
-    handler: async (params) => {
-      const { id } = recurringServiceIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/recurring-services/${id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: recurringServiceIdSchema,
+    request: ({ id }) => client.get(`/tenant/{tenant}/recurring-services/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_recurring_services_list",
     domain: "memberships",
     operation: "read",
     description: "List one requested page of customer-location recurring services using service, membership, and location IDs, active state, and created or modified timestamps. Use memberships_recurring_services_get for one known service and memberships_types_recurring_service_items_list for plan-level service configuration.",
-    schema: recurringServicesListSchema.shape,
-    handler: async (params) => {
-      const parsed = recurringServicesListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/recurring-services",
-          buildParams({
-            ids: parsed.ids,
-            membershipIds: parsed.membershipIds,
-            locationIds: parsed.locationIds,
-            active: parsed.active,
-            createdBefore: parsed.createdBefore,
-            createdOnOrAfter: parsed.createdOnOrAfter,
-            modifiedBefore: parsed.modifiedBefore,
-            modifiedOnOrAfter: parsed.modifiedOnOrAfter,
-            page: parsed.page,
-            pageSize: parsed.pageSize,
-            includeTotal: parsed.includeTotal,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: recurringServicesListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/recurring-services",
+      buildParams({
+        ids: input.ids,
+        membershipIds: input.membershipIds,
+        locationIds: input.locationIds,
+        active: input.active,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_recurring_services_update",
     domain: "memberships",
     operation: "write",
     description: "Update a recurring service",
-    schema: recurringServiceUpdateSchema.shape,
-    handler: async (params) => {
-      const parsed = recurringServiceUpdateSchema.parse(params);
-      const { id, ...payload } = parsed;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/recurring-services/${id}`,
-          buildParams(payload),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: recurringServiceUpdateSchema,
+    request: ({ id, ...payload }) => client.patch(
+      `/tenant/{tenant}/recurring-services/${id}`,
+      buildParams(payload),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_recurring_service_events_list",
     domain: "memberships",
     operation: "read",
     description: "List one requested page of recurring-service events using event IDs, status, job, location, and created or modified timestamp filters. Use memberships_recurring_services_get for the parent service record; use job tools for a job referenced by an event.",
-    schema: recurringServiceEventsListSchema.shape,
-    handler: async (params) => {
-      const parsed = recurringServiceEventsListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/recurring-service-events",
-          buildParams({
-            ids: parsed.ids,
-            locationId: parsed.locationId,
-            jobId: parsed.jobId,
-            status: parsed.status,
-            createdBefore: parsed.createdBefore,
-            createdOnOrAfter: parsed.createdOnOrAfter,
-            modifiedBefore: parsed.modifiedBefore,
-            modifiedOnOrAfter: parsed.modifiedOnOrAfter,
-            page: parsed.page,
-            pageSize: parsed.pageSize,
-            includeTotal: parsed.includeTotal,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: recurringServiceEventsListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/recurring-service-events",
+      buildParams({
+        ids: input.ids,
+        locationId: input.locationId,
+        jobId: input.jobId,
+        status: input.status,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_recurring_service_events_mark_complete",
     domain: "memberships",
     operation: "write",
     description: "Mark a recurring service event as complete",
-    schema: recurringServiceEventIdSchema.shape,
-    handler: async (params) => {
-      const { id } = recurringServiceEventIdSchema.parse(params);
-
-      try {
-        const data = await client.post(
-          `/tenant/{tenant}/recurring-service-events/${id}/mark-complete`,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: recurringServiceEventIdSchema,
+    request: ({ id }) => client.post(
+      `/tenant/{tenant}/recurring-service-events/${id}/mark-complete`,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_recurring_service_events_mark_incomplete",
     domain: "memberships",
     operation: "write",
     description: "Mark a recurring service event as incomplete",
-    schema: recurringServiceEventIdSchema.shape,
-    handler: async (params) => {
-      const { id } = recurringServiceEventIdSchema.parse(params);
-
-      try {
-        const data = await client.post(
-          `/tenant/{tenant}/recurring-service-events/${id}/mark-incomplete`,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: recurringServiceEventIdSchema,
+    request: ({ id }) => client.post(
+      `/tenant/{tenant}/recurring-service-events/${id}/mark-incomplete`,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_recurring_service_types_get",
     domain: "memberships",
     operation: "read",
     description: "Retrieve a recurring service type by its ServiceTitan ID. Returns the single upstream record without pagination; use memberships_recurring_service_types_list to search when the ID is unknown.",
-    schema: recurringServiceTypeIdSchema.shape,
-    handler: async (params) => {
-      const { id } = recurringServiceTypeIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/recurring-service-types/${id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: recurringServiceTypeIdSchema,
+    request: ({ id }) => client.get(`/tenant/{tenant}/recurring-service-types/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_recurring_service_types_list",
     domain: "memberships",
     operation: "read",
     description: "List one requested page of recurring-service type definitions using IDs, membership type, recurrence type, duration type, active state, and created or modified timestamps. Use memberships_recurring_service_types_get for one known type and memberships_recurring_services_list for customer-location service instances.",
-    schema: recurringServiceTypesListSchema.shape,
-    handler: async (params) => {
-      const parsed = recurringServiceTypesListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/recurring-service-types",
-          buildParams({
-            ids: parsed.ids,
-            membershipTypeId: parsed.membershipTypeId,
-            recurrenceType: parsed.recurrenceType,
-            durationType: parsed.durationType,
-            active: parsed.active,
-            createdBefore: parsed.createdBefore,
-            createdOnOrAfter: parsed.createdOnOrAfter,
-            modifiedBefore: parsed.modifiedBefore,
-            modifiedOnOrAfter: parsed.modifiedOnOrAfter,
-            page: parsed.page,
-            pageSize: parsed.pageSize,
-            includeTotal: parsed.includeTotal,
-            sort: parsed.sort,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: recurringServiceTypesListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/recurring-service-types",
+      buildParams({
+        ids: input.ids,
+        membershipTypeId: input.membershipTypeId,
+        recurrenceType: input.recurrenceType,
+        durationType: input.durationType,
+        active: input.active,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        sort: input.sort,
+      }),
+    ),
   });
 }

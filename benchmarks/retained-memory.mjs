@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { benchmarkHttpTransport } from './http-client.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 function argument(name, fallback) { const index = process.argv.indexOf(name); return index < 0 ? fallback : process.argv[index + 1]; }
@@ -52,10 +52,7 @@ async function freePort() {
 
 async function connect(url) {
   checkDeadline();
-  const transport = new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
-    requestInit: { headers: { 'x-api-key': 'benchmark-local-key' }, signal: deadline.signal },
-    reconnectionOptions: { maxRetries: 0 },
-  });
+  const transport = benchmarkHttpTransport(url, deadline.signal);
   const client = new Client({ name: 'retained-memory-diagnostic', version: '1' });
   async function close() {
     try { await Promise.race([transport.terminateSession().catch(() => {}), delay(1000)]); }
@@ -180,7 +177,7 @@ function retainedChange(reference, current) {
 }
 
 try {
-  for (const [label, directory] of [['v2', baseline], ['v3', ROOT]]) {
+  for (const [label, directory] of [['baseline', baseline], ['candidate', ROOT]]) {
     process.stderr.write(`[retained-memory] ${label}: warmup, three load rounds, then closed-session churn\n`);
     const runtime = await launch(directory, label);
     try {
@@ -223,7 +220,7 @@ try {
   results.finishedAt = new Date().toISOString();
   results.passed = true;
   results.harnessHashes = {};
-  for (const file of ['retained-memory.mjs', 'memory-preload.mjs', 'upstream-preload.mjs']) results.harnessHashes[file] = createHash('sha256').update(await readFile(join(ROOT, 'benchmarks', file))).digest('hex');
+  for (const file of ['retained-memory.mjs', 'http-client.mjs', 'memory-preload.mjs', 'upstream-preload.mjs']) results.harnessHashes[file] = createHash('sha256').update(await readFile(join(ROOT, 'benchmarks', file))).digest('hex');
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, `${JSON.stringify(results, null, 2)}\n`);
   process.stdout.write(`${JSON.stringify({ output, passed: true, variants: results.variants.map(value => ({ label: value.label, successfulCustomerReads: value.successfulCustomerReads, postGcRound3HeapUsedBytes: value.rounds[2].snapshot.afterGc.heapUsed, round3AboveExploratoryHeapThreshold: value.round3VsRound1.aboveExploratoryHeapThreshold })) })}\n`);

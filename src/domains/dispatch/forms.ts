@@ -1,15 +1,13 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 
 function withDescribedDateFilters<T extends z.ZodRawShape>(schema: z.ZodObject<T>) {
@@ -99,41 +97,23 @@ const submissionListSchema = paginationParams(
 
 export function registerDispatchFormTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_forms_list",
     domain: "dispatch",
     operation: "read",
     description: "Search dispatch form definitions by IDs, name, publication status, active state, conditional logic, triggers, and date ranges. Returns one page of form metadata; use dispatch_form_submissions_list for completed or pending submissions.",
     schema: formListSchema.shape,
-    handler: async (params) => {
-      const typed = params as z.infer<typeof formListSchema>;
-
-      try {
-        const data = await client.get("/tenant/{tenant}/forms", buildParams(typed));
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get("/tenant/{tenant}/forms", buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_form_submissions_list",
     domain: "dispatch",
     operation: "read",
     description: "Search submitted form records by form, creator, status, owner expression, submitted range, or active state. Returns one page; use this for submission results rather than form definitions.",
     schema: submissionListSchema.shape,
-    handler: async (params) => {
-      const typed = params as z.infer<typeof submissionListSchema>;
-
-      try {
-        const data = await client.get("/tenant/{tenant}/submissions", buildParams(typed));
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get("/tenant/{tenant}/submissions", buildParams(input)),
   });
 }

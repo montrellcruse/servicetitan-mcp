@@ -1,7 +1,7 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
@@ -10,10 +10,7 @@ import {
   toolError,
   toolResult,
 } from "../../utils.js";
-import {
-  estimateItemRequestSchema,
-  normalizeEstimateItemRequest,
-} from "./item-request.js";
+import { estimateItemRequestSchema, normalizeEstimateItemRequest } from "./item-request.js";
 
 const estimateItemPayloadSchema = estimateItemRequestSchema.omit({ id: true });
 
@@ -48,38 +45,28 @@ const estimateItemDeleteSchema = z.object({
   itemId: z.number().int().describe("Estimate item ID"),
 });
 
-export function registerEstimateItemTools(client: ServiceTitanClient, registry: ToolRegistry) {
-  registry.register({
+export function registerEstimateItemTools(client: ServiceTitanClient, registry: ToolRegistrar) {
+  registerApiTool(registry, {
     name: "estimates_items_list",
     domain: "estimates",
     operation: "read",
     description: "Search one requested page of estimate line items by estimate ID, item IDs, active state, or creation and modification dates. Each result represents an item attached to an estimate, rather than an estimate header returned by estimates_list.",
-    schema: estimateItemsListSchema.shape,
-    handler: async (params) => {
-      const parsed = estimateItemsListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/estimates/items",
-          buildParams({
-            estimateId: parsed.estimateId,
-            ids: parsed.ids,
-            active: parsed.active,
-            createdBefore: parsed.createdBefore,
-            createdOnOrAfter: parsed.createdOnOrAfter,
-            modifiedBefore: parsed.modifiedBefore,
-            modifiedOnOrAfter: parsed.modifiedOnOrAfter,
-            page: parsed.page,
-            pageSize: parsed.pageSize,
-            includeTotal: parsed.includeTotal,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: estimateItemsListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/estimates/items",
+      buildParams({
+        estimateId: input.estimateId,
+        ids: input.ids,
+        active: input.active,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
   registry.register({
@@ -113,21 +100,15 @@ export function registerEstimateItemTools(client: ServiceTitanClient, registry: 
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "estimates_items_delete",
     domain: "estimates",
     operation: "delete",
     description: "Delete a single item from an estimate",
-    schema: estimateItemDeleteSchema.shape,
-    handler: async (params) => {
-      const { id, itemId } = estimateItemDeleteSchema.parse(params);
-
-      try {
-        await client.delete(`/tenant/{tenant}/estimates/${id}/items/${itemId}`);
-        return toolResult({ success: true, message: "Estimate item deleted" });
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    schema: estimateItemDeleteSchema,
+    request: async ({ id, itemId }) => {
+      await client.delete(`/tenant/{tenant}/estimates/${id}/items/${itemId}`);
+      return { success: true, message: "Estimate item deleted" };
     },
   });
 }

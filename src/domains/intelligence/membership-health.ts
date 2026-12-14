@@ -1,11 +1,11 @@
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { executeReport, type ReportExecution } from "./report-executor.js";
 import { toolError, toolResult } from "../../utils.js";
 import {
-  fetchAllPagesBlind,
+  fetchAllPages,
   fetchWithWarning,
   firstValue,
   round,
@@ -119,7 +119,7 @@ function invoiceTotal(invoice: GenericRecord): number {
 
 export function registerIntelligenceMembershipHealthTool(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
   registry.register({
     name: "intel_membership_health",
@@ -169,7 +169,7 @@ export function registerIntelligenceMembershipHealthTool(
                 () =>
                   // The invoices endpoint supports job/customer/BU filters, but not membership-level
                   // scoping, so this revenue is tenant-wide service revenue for the selected period.
-                  fetchAllPagesBlind<GenericRecord>(client, "/tenant/{tenant}/invoices", {
+                  fetchAllPages<GenericRecord>(client, "/tenant/{tenant}/invoices", {
                     invoicedOnOrAfter: startIso,
                     invoicedOnBefore: endIso,
                   }),

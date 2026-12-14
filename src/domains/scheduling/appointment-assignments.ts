@@ -1,15 +1,13 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 
 function withDescribedDateFilters<T extends z.ZodRawShape>(schema: z.ZodObject<T>) {
@@ -53,9 +51,9 @@ const appointmentAssignmentListSchema = paginationParams(
 
 export function registerSchedulingAppointmentAssignmentTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_appointment_assignments_assign_technicians",
     domain: "scheduling",
     operation: "write",
@@ -70,28 +68,16 @@ export function registerSchedulingAppointmentAssignmentTools(
         .min(1)
         .describe("Technician IDs to assign to the appointment"),
     },
-    handler: async (params) => {
-      const typed = params as {
-        jobAppointmentId: number;
-        technicianIds: number[];
-      };
-
-      try {
-        const data = await client.post(
-          "/tenant/{tenant}/appointment-assignments/assign-technicians",
-          {
-            jobAppointmentId: typed.jobAppointmentId,
-            technicianIds: typed.technicianIds,
-          },
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post(
+      "/tenant/{tenant}/appointment-assignments/assign-technicians",
+      {
+        jobAppointmentId: input.jobAppointmentId,
+        technicianIds: input.technicianIds,
+      },
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_appointment_assignments_unassign_technicians",
     domain: "scheduling",
     operation: "write",
@@ -100,39 +86,21 @@ export function registerSchedulingAppointmentAssignmentTools(
       jobAppointmentId: z.number().int().describe("Appointment ID"),
       technicianIds: z.array(z.number().int()).min(1).describe("Technician IDs to unassign"),
     },
-    handler: async (params) => {
-      const typed = params as { jobAppointmentId: number; technicianIds: number[] };
-
-      try {
-        const data = await client.post(
-          "/tenant/{tenant}/appointment-assignments/unassign-technicians",
-          typed,
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post(
+      "/tenant/{tenant}/appointment-assignments/unassign-technicians",
+      input,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_appointment_assignments_list",
     domain: "scheduling",
     operation: "read",
     description: "Find one page of technician-to-appointment assignments by assignment IDs, appointment IDs, job ID, active state, or creation and modification dates. Use dispatch_appointments_get or dispatch_appointments_list for the appointment records themselves; this tool returns the assignment relationships.",
     schema: appointmentAssignmentListSchema.shape,
-    handler: async (params) => {
-      const typed = params as z.infer<typeof appointmentAssignmentListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/appointment-assignments",
-          buildParams(typed),
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/appointment-assignments",
+      buildParams(input),
+    ),
   });
 }

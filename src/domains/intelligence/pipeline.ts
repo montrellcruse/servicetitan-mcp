@@ -1,13 +1,13 @@
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { executeReport, type ReportExecution } from "./report-executor.js";
 import { toolError, toolResult } from "../../utils.js";
 import {
+  ageInDaysAt,
   dayDiff,
   fetchAllPages,
-  fetchAllPagesBlind,
   fetchWithWarning,
   firstValue,
   normalizeStatus,
@@ -117,7 +117,7 @@ function estimateCustomerName(estimate: GenericRecord): string {
 
 export function registerIntelligenceEstimatePipelineTool(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
   registry.register({
     name: "intel_estimate_pipeline",
@@ -146,7 +146,7 @@ export function registerIntelligenceEstimatePipelineTool(
             warnings,
             "Estimate data",
             () =>
-              fetchAllPagesBlind<GenericRecord>(client, "/tenant/{tenant}/estimates", {
+              fetchAllPages<GenericRecord>(client, "/tenant/{tenant}/estimates", {
                 createdOnOrAfter,
                 createdBefore,
                 soldById: input.soldById,
@@ -172,10 +172,7 @@ export function registerIntelligenceEstimatePipelineTool(
             ? allSalesByTechnician
             : allSalesByTechnician.filter((tech) => tech.id === input.soldById);
 
-        const referenceDate =
-          input.endDate === undefined
-            ? new Date()
-            : new Date(toBoundaryIso(input.endDate, true, tz));
+        const daysOpen = ageInDaysAt(createdBefore ? new Date(createdBefore) : new Date(), tz);
 
         const pipeline = {
           open: { count: 0, value: 0 },
@@ -219,7 +216,7 @@ export function registerIntelligenceEstimatePipelineTool(
           }
 
           const created = estimateCreatedOn(estimate);
-          const daysOld = created ? dayDiff(created, referenceDate, tz) : 0;
+          const daysOld = created ? daysOpen(created) : 0;
 
           let bucketKey: "0-7" | "8-14" | "15-30" | "30+" = "30+";
           if (daysOld <= 7) {

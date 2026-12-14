@@ -324,6 +324,21 @@ describe("intelligence domain", () => {
     expect(calls).toBe(2);
   });
 
+  it("shares matching work and completed values only within a client", async () => {
+    const first = {} as ServiceTitanClient;
+    const second = {} as ServiceTitanClient;
+    let calls = 0;
+    const load = vi.fn(async () => ++calls);
+    const query = (client: ServiceTitanClient, args: unknown) => withIntelCache("intel_clients", args, load, 1000, client);
+    const a = { from: "2026-01-01", ids: [1, 2] };
+    const b = { ids: [1, 2], from: "2026-01-01" };
+    expect(await Promise.all([query(first, a), query(first, b), query(second, a)])).toEqual([1, 1, 2]);
+    expect(await query(first, a)).toBe(1);
+    expect(await query(second, b)).toBe(2);
+    expect(await query(first, { ...a, ids: [2, 1] })).toBe(3);
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+
   it("never caches or shares session-owned large-result handles", async () => {
     let calls=0;
     const load=async()=>({content:[{type:"text",text:JSON.stringify({retrievalTool:"st_result_read",resultId:`id-${++calls}`})}],structuredContent:{retrievalTool:"st_result_read",resultId:`id-${calls}`}});

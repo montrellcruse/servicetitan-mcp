@@ -1,9 +1,16 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
 import { isInvoiceCalendarTimestamp } from "./invoice-dates.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import { buildParams, dateFilterParams, paginationParams, sortParam, toolError, toolResult } from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import {
+  buildParams,
+  dateFilterParams,
+  paginationParams,
+  sortParam,
+  toolError,
+  toolResult,
+} from "../../utils.js";
 
 const scalarCustomFieldValueSchema = z.union([
   z.string(),
@@ -173,63 +180,36 @@ const invoiceMarkAsExportedSchema = z.object({
 
 export function registerInvoiceTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_invoices_create_adjustment",
     domain: "accounting",
     operation: "write",
     description: "Create an adjustment invoice",
-    schema: invoiceAdjustmentCreateSchema.shape,
-    handler: async (params) => {
-      const input = invoiceAdjustmentCreateSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/invoices", input.payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: invoiceAdjustmentCreateSchema,
+    request: (input) => client.post("/tenant/{tenant}/invoices", input.payload),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_invoices_update_custom_fields",
     domain: "accounting",
     operation: "write",
     description: "Update invoice custom fields",
     schema: invoiceCustomFieldsUpdateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof invoiceCustomFieldsUpdateSchema>;
-
-      try {
-        const data = await client.patch(
-          "/tenant/{tenant}/invoices/custom-fields",
-          input.customFields,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(
+      "/tenant/{tenant}/invoices/custom-fields",
+      input.customFields,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_invoices_update",
     domain: "accounting",
     operation: "write",
     description: "Patch an invoice",
     schema: invoiceUpdateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof invoiceUpdateSchema>;
-
-      try {
-        const data = await client.patch(`/tenant/{tenant}/invoices/${input.id}`, input.payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(`/tenant/{tenant}/invoices/${input.id}`, input.payload),
   });
 
   registry.register({
@@ -288,98 +268,62 @@ export function registerInvoiceTools(
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_invoices_custom_field_types_list",
     domain: "accounting",
     operation: "read",
     description: "List one requested page of invoice custom-field definitions, with paging and total-count controls. Use this to resolve the metadata for invoice custom fields; use accounting_invoices_list to retrieve invoice records and their values.",
     schema: invoiceCustomFieldTypesSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof invoiceCustomFieldTypesSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/invoices/custom-fields",
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            sort: input.sort,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/invoices/custom-fields",
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_invoice_items_delete",
     domain: "accounting",
     operation: "delete",
     description: "Delete an invoice item",
     schema: invoiceIdItemIdSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof invoiceIdItemIdSchema>;
-
-      try {
-        await client.delete(
-          `/tenant/{tenant}/invoices/${input.invoiceId}/items/${input.itemId}`,
-        );
-
-        return toolResult({
-          success: true,
-          message: "Invoice item deleted successfully",
-        });
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    request: async (input) => {
+      await client.delete(
+        `/tenant/{tenant}/invoices/${input.invoiceId}/items/${input.itemId}`,
+      );
+      return {
+        success: true,
+        message: "Invoice item deleted successfully",
+      };
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_invoice_items_update",
     domain: "accounting",
     operation: "write",
     description: "Patch invoice items",
     schema: invoiceItemsUpdateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof invoiceItemsUpdateSchema>;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/invoices/${input.invoiceId}/items`,
-          input.payload,
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(
+      `/tenant/{tenant}/invoices/${input.invoiceId}/items`,
+      input.payload,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_invoices_mark_as_exported",
     domain: "accounting",
     operation: "write",
     description: "Mark invoices as exported",
-    schema: invoiceMarkAsExportedSchema.shape,
-    handler: async (params) => {
-      const input = invoiceMarkAsExportedSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/invoices/markasexported", input.items);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: invoiceMarkAsExportedSchema,
+    request: (input) => client.post("/tenant/{tenant}/invoices/markasexported", input.items),
   });
 }

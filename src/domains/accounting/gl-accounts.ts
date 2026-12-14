@@ -1,7 +1,7 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { officialRequestSchema } from "../../contracts/index.js";
 import {
   activeFilterParam,
@@ -9,8 +9,6 @@ import {
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 const glAccountCreateSchema = officialRequestSchema("GlAccounts_CreateAccount") as z.ZodObject<z.ZodRawShape>;
 const glAccountUpdateSchema = officialRequestSchema("GlAccounts_UpdateAccount") as z.ZodObject<z.ZodRawShape>;
@@ -86,138 +84,92 @@ const glAccountUpdateInputSchema = z.object({
     .describe("Fields to patch on the GL account"),
 });
 
-
 export function registerGlAccountTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_gl_accounts_get",
     domain: "accounting",
     operation: "read",
     description: "Retrieve a GL account by its ServiceTitan ID. Returns the single upstream record without pagination; use accounting_gl_accounts_list to search when the ID is unknown.",
     schema: glAccountGetSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof glAccountGetSchema>;
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/gl-accounts/${input.accountId}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(`/tenant/{tenant}/gl-accounts/${input.accountId}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_gl_accounts_create",
     domain: "accounting",
     operation: "write",
     description: "Create a GL account",
     schema: glAccountCreateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof glAccountCreateSchema>;
-
-      try {
-        const data = await client.post("/tenant/{tenant}/gl-accounts", input);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post("/tenant/{tenant}/gl-accounts", input),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_gl_accounts_list",
     domain: "accounting",
     operation: "read",
     description: "List one requested page of general-ledger accounts, with filters for IDs, names, numbers, types, subtypes, source, description, and Intacct flags. Use accounting_gl_accounts_get for one known account and accounting_gl_account_types_list to resolve account-type metadata.",
     schema: glAccountsListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof glAccountsListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/gl-accounts",
-          buildParams({
-            ids: input.ids,
-            names: input.names,
-            numbers: input.numbers,
-            types: input.types,
-            subtypes: input.subtypes,
-            description: input.description,
-            source: input.source,
-            active: input.active,
-            isIntacctGroup: input.isIntacctGroup,
-            isIntacctBankAccount: input.isIntacctBankAccount,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            sort: input.sort,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/gl-accounts",
+      buildParams({
+        ids: input.ids,
+        names: input.names,
+        numbers: input.numbers,
+        types: input.types,
+        subtypes: input.subtypes,
+        description: input.description,
+        source: input.source,
+        active: input.active,
+        isIntacctGroup: input.isIntacctGroup,
+        isIntacctBankAccount: input.isIntacctBankAccount,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_gl_accounts_update",
     domain: "accounting",
     operation: "write",
     description: "Patch a GL account",
     schema: glAccountUpdateInputSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof glAccountUpdateInputSchema>;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/gl-accounts/${input.accountId}`,
-          input.payload,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(
+      `/tenant/{tenant}/gl-accounts/${input.accountId}`,
+      input.payload,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_gl_account_types_list",
     domain: "accounting",
     operation: "read",
     description: "List one requested page of GL account-type definitions, filterable by type IDs, names, and active state. Use this catalog to resolve types for GL accounts; use accounting_gl_accounts_list for the actual ledger accounts.",
     schema: glAccountTypesListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof glAccountTypesListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/gl-accounts/types",
-          buildParams({
-            ids: input.ids,
-            names: input.names,
-            active: input.active,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            sort: input.sort,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/gl-accounts/types",
+      buildParams({
+        ids: input.ids,
+        names: input.names,
+        active: input.active,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        sort: input.sort,
+      }),
+    ),
   });
 }

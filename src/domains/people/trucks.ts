@@ -1,7 +1,7 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { officialRequestSchema } from "../../contracts/index.js";
 import {
   activeFilterParam,
@@ -9,8 +9,6 @@ import {
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 const truckPayloadSchema = officialRequestSchema("Trucks_Update") as z.ZodObject<z.ZodRawShape>;
 
@@ -41,59 +39,40 @@ const trucksListSchema = dateFilterParams(
 
 export function registerPeopleTruckTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "people_trucks_update",
     domain: "people",
     operation: "write",
     description: "Update a truck",
-    schema: truckUpdateSchema.shape,
-    handler: async (params) => {
-      const parsed = truckUpdateSchema.parse(params);
-      const { id, ...payload } = parsed;
-
-      try {
-        const data = await client.patch(`/tenant/{tenant}/trucks/${id}`, buildParams(payload));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: truckUpdateSchema,
+    request: ({ id, ...payload }) => client.patch(`/tenant/{tenant}/trucks/${id}`, buildParams(payload)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "people_trucks_list",
     domain: "people",
     operation: "read",
     description: "List one requested page of inventory trucks, optionally filtered by IDs, active state, dates, or external-data mapping. externalDataKey and externalDataValues must be supplied together.",
-    schema: trucksListSchema.shape,
-    handler: async (params) => {
-      const input = trucksListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/trucks",
-          buildParams({
-            ids: input.ids,
-            active: input.active,
-            externalDataApplicationGuid: input.externalDataApplicationGuid,
-            externalDataKey: input.externalDataKey,
-            externalDataValues: input.externalDataValues,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            sort: input.sort,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: trucksListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/trucks",
+      buildParams({
+        ids: input.ids,
+        active: input.active,
+        externalDataApplicationGuid: input.externalDataApplicationGuid,
+        externalDataKey: input.externalDataKey,
+        externalDataValues: input.externalDataValues,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        sort: input.sort,
+      }),
+    ),
   });
 }

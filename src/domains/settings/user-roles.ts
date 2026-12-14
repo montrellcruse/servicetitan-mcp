@@ -1,8 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import { activeFilterParam, buildParams, paginationParams, toolError, toolResult } from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { activeFilterParam, buildParams, paginationParams } from "../../utils.js";
 
 const userRoleListSchema = paginationParams(
   z.object({
@@ -21,35 +21,27 @@ const userRoleListSchema = paginationParams(
       .describe("Filter roles by employee type"),
   }),
 );
-export function registerUserRoleTools(client: ServiceTitanClient, registry: ToolRegistry): void {
-  registry.register({
+
+export function registerUserRoleTools(client: ServiceTitanClient, registry: ToolRegistrar): void {
+  registerApiTool(registry, {
     name: "settings_user_roles_list",
     domain: "settings",
     operation: "read",
     description: "List one requested page of user roles, optionally filtered by IDs, name, active state, creation date, or employee type. Use this catalog to resolve role IDs and availability.",
-    schema: userRoleListSchema.shape,
-    handler: async (params) => {
-      const input = userRoleListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/user-roles",
-          buildParams({
-            ids: input.ids,
-            name: input.name,
-            active: input.active,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            employeeType: input.employeeType,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: userRoleListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/user-roles",
+      buildParams({
+        ids: input.ids,
+        name: input.name,
+        active: input.active,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        employeeType: input.employeeType,
+      }),
+    ),
   });
 }

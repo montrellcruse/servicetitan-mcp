@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { benchmarkHttpTransport } from './http-client.mjs';
 import { distribution, workload } from './stats.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,9 +32,31 @@ const variants = [
   { label: await packageLabel(baseline), directory: baseline },
   { label: await packageLabel(root), directory: root },
 ];
+const baselineRef = arg('--baseline-ref', variants[0].label === 'v2.6.4' ? 'f6becd5' : undefined);
+const baselineCommit = baselineRef
+  ? execFileSync('git', ['rev-parse', '--verify', '--end-of-options', `${baselineRef}^{commit}`], { cwd: root, encoding: 'utf8' }).trim()
+  : null;
+if (variants[0].label === variants[1].label) {
+  variants[0].label += ' (baseline)';
+  variants[1].label += ' (candidate)';
+}
 let sequence = 0;
 const watchdog = setTimeout(() => { console.error('Benchmark timed out'); process.exit(1); }, 12 * 60_000); watchdog.unref();
-const results = { schemaVersion: 1, at: new Date().toISOString(), environment: { node: process.version, platform: platform(), architecture: arch(), osRelease: release(), cpu: cpus()[0].model, logicalCpus: cpus().length, totalMemoryBytes: totalmem() }, sourceFingerprint: execFileSync(process.execPath, ['scripts/check-release.mjs', '--fingerprint'], { cwd: root, encoding: 'utf8' }).trim(), baselineCommit: execFileSync('git', ['rev-parse', 'f6becd5'], { cwd: root, encoding: 'utf8' }).trim(), parameters: { count, repeats, soakSeconds, rowsPerResponse: 50, warmupPerScenario: 16, upstreamDelaysMs: [0, 20], steadyConcurrency: [1, 8, 16], safety: 'Synthetic credentials, Axios adapter replaces all upstream calls, only loopback HTTP is real' }, startup: [], steady: [], overload: [], arrivalLoad: [], soak: [], sessionChurn: [], assertions: {} };
+const results = {
+  schemaVersion: 1, at: new Date().toISOString(),
+  environment: {
+    node: process.version, platform: platform(), architecture: arch(), osRelease: release(),
+    cpu: cpus()[0].model, logicalCpus: cpus().length, totalMemoryBytes: totalmem(),
+  },
+  sourceFingerprint: execFileSync(process.execPath, ['scripts/check-release.mjs', '--fingerprint'], { cwd: root, encoding: 'utf8' }).trim(),
+  baselineCommit,
+  parameters: {
+    count, repeats, soakSeconds, rowsPerResponse: 50, warmupPerScenario: 16,
+    upstreamDelaysMs: [0, 20], steadyConcurrency: [1, 8, 16],
+    safety: 'Synthetic credentials, Axios adapter replaces all upstream calls, only loopback HTTP is real',
+  },
+  startup: [], steady: [], overload: [], arrivalLoad: [], soak: [], sessionChurn: [], assertions: {},
+};
 
 async function freePort() {
   const listener = createServer(); listener.listen(0, '127.0.0.1'); await once(listener, 'listening');
@@ -44,7 +66,7 @@ function environment(metrics, upstreamMs, profile) {
   return { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ST_CLIENT_ID: 'benchmark-client', ST_CLIENT_SECRET: 'benchmark-secret', ST_APP_KEY: 'benchmark-key', ST_TENANT_ID: '42', ST_ENVIRONMENT: 'integration', ST_READONLY: 'true', ST_TIMEZONE: 'UTC', ST_LOG_LEVEL: 'error', ST_MAX_RESPONSE_CHARS: '1000000', ST_MCP_API_KEY: 'benchmark-local-key', ST_MCP_HOST: '127.0.0.1', ST_TOOL_PROFILE: 'full', ...(profile === 'crm' ? { ST_DOMAINS: 'crm' } : {}), BENCH_METRICS: metrics, BENCH_UPSTREAM_MS: String(upstreamMs), HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1,localhost' };
 }
 async function sdkHttp(url) {
-  const transport = new StreamableHTTPClientTransport(new URL(`${url}/mcp`), { requestInit: { headers: { 'x-api-key': 'benchmark-local-key' } }, reconnectionOptions: { maxRetries: 0 } });
+  const transport = benchmarkHttpTransport(url);
   const client = new Client({ name: 'latency-benchmark', version: '1' });
   try { await client.connect(transport, { timeout: 15000 }); } catch (error) { await client.close(); throw error; }
   return { client, close: async () => { try { await transport.terminateSession(); } finally { await client.close(); } } };
@@ -156,8 +178,14 @@ try {
     const runtime = await launch(variant, 'http', 20);
     try {
       const burst = await workload({ count: 64, concurrency: 64, call: () => readCustomer(runtime.client) });
-      if (variant.label.startsWith('v3')) { assert(burst.failures > 0); assert(burst.successes > 0); assert(burst.errors.every(error => /Server is busy/i.test(error.message))); }
-      else assert.equal(burst.failures, 0);
+      if (variant.label.startsWith('v2.')) {
+        assert.equal(burst.failures, 0);
+      } else {
+        // v3 introduced bounded admission. Later releases keep the same policy.
+        assert(burst.failures > 0);
+        assert(burst.successes > 0);
+        assert(burst.errors.every(error => /Server is busy/i.test(error.message)));
+      }
       const recovery = await workload({ count: 16, concurrency: 8, call: () => readCustomer(runtime.client) }); assert.equal(recovery.failures, 0);
       results.overload.push({ version: variant.label, kind: 'http', upstreamMs: 20, burst, recovery, process: await runtime.metrics() });
       for (const rate of [100, 500]) {
@@ -205,6 +233,6 @@ try {
   }
   results.assertions = { successfulRowsAndAmountsMatch: true, expectedOverloadOnly: true, recoveryAfterLoadPassed: true, sessionChurnPassed: true, controlledUpstreamOnly: true };
   results.harnessHashes = {};
-  for (const file of ['protocol.mjs', 'stats.mjs', 'upstream-preload.mjs', 'prepare-baseline.mjs']) results.harnessHashes[file] = createHash('sha256').update(await readFile(join(root, 'benchmarks', file))).digest('hex');
+  for (const file of ['protocol.mjs', 'http-client.mjs', 'stats.mjs', 'upstream-preload.mjs', 'prepare-baseline.mjs']) results.harnessHashes[file] = createHash('sha256').update(await readFile(join(root, 'benchmarks', file))).digest('hex');
   await save(); console.log(JSON.stringify({ output, assertions: results.assertions, scenarios: results.steady.length }));
 } finally { clearTimeout(watchdog); await rm(temporary, { recursive: true, force: true }); }

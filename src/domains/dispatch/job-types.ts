@@ -1,14 +1,13 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
   dateFilterParams,
   paginationParams,
-  toolError,
-  toolResult,
+  optionalBody,
 } from "../../utils.js";
 
 const externalDataEntrySchema = z.object({
@@ -121,107 +120,61 @@ const jobTypesListSchema = paginationParams(
     }),
   ),
 );
+
 export function registerDispatchJobTypeTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_job_types_get",
     domain: "dispatch",
     operation: "read",
     description: "Retrieve one job-type definition by ID, optionally scoped to an external-data application. Returns the configured defaults and associations for that type; use dispatch_job_types_list to search the catalog.",
-    schema: jobTypeGetSchema.shape,
-    handler: async (params) => {
-      const input = jobTypeGetSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/job-types/${input.id}`,
-          buildParams({
-            externalDataApplicationGuid: input.externalDataApplicationGuid,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobTypeGetSchema,
+    request: (input) => client.get(
+      `/tenant/{tenant}/job-types/${input.id}`,
+      buildParams({
+        externalDataApplicationGuid: input.externalDataApplicationGuid,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_job_types_list",
     domain: "dispatch",
     operation: "read",
     description: "Search job-type definitions by IDs, name, priority, duration, active state, external-data application, or date ranges. Returns one page of configured job types; use dispatch_job_types_get for a known ID.",
-    schema: jobTypesListSchema.shape,
-    handler: async (params) => {
-      const input = jobTypesListSchema.parse(params);
-
-      try {
-        const data = await client.get("/tenant/{tenant}/job-types", buildParams(input));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobTypesListSchema,
+    request: (input) => client.get("/tenant/{tenant}/job-types", buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_job_types_create",
     domain: "dispatch",
     operation: "write",
     description: "Create a job type",
-    schema: jobTypeCreateSchema.shape,
-    handler: async (params) => {
-      const input = jobTypeCreateSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/job-types", buildParams(input));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobTypeCreateSchema,
+    request: (input) => client.post("/tenant/{tenant}/job-types", buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_job_types_update",
     domain: "dispatch",
     operation: "write",
     description: "Update a job type. Warning: customFieldTypeIds uses ST replace semantics unless customFieldsUpdateMode is Merge.",
-    schema: jobTypeUpdateSchema.shape,
-    handler: async (params) => {
-      const input = jobTypeUpdateSchema.parse(params);
-      const { id, ...body } = input;
-
-      try {
-        const payload = buildParams(body);
-        const data = await client.patch(
-          `/tenant/{tenant}/job-types/${id}`,
-          Object.keys(payload).length > 0 ? payload : undefined,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobTypeUpdateSchema,
+    request: ({ id, ...body }) => client.patch(
+      `/tenant/{tenant}/job-types/${id}`,
+      optionalBody(body),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_job_types_delete",
     domain: "dispatch",
     operation: "delete",
     description: "Delete a job type",
-    schema: jobTypeIdSchema.shape,
-    handler: async (params) => {
-      const input = jobTypeIdSchema.parse(params);
-
-      try {
-        const data = await client.delete(`/tenant/{tenant}/job-types/${input.id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobTypeIdSchema,
+    request: (input) => client.delete(`/tenant/{tenant}/job-types/${input.id}`),
   });
 }

@@ -65,7 +65,11 @@ export class ToolCatalog {
   }
 
   getSelectedTools(): readonly Readonly<ToolDeclaration>[] {
-    return this.getInventory().filter(entry => !entry.exclusionReason).map(entry => entry.tool);
+    const selected: ToolDeclaration[] = [];
+    for (const { tool, exclusionReason } of this.entries.values()) {
+      if (!exclusionReason) selected.push(tool);
+    }
+    return selected;
   }
 
   getStats(): { registered: number; skipped: number; byDomain: Record<string, number> } {

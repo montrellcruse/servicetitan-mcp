@@ -1,3 +1,4 @@
+import { isRecord } from "./json.js";
 import type { Logger } from "./logger.js";
 
 export interface AuditEntry {
@@ -55,10 +56,6 @@ const PII_EXACT = new Set<string>([
   "zip",
   "dob",
 ]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** Redact common credential forms and contact PII before diagnostics leave the process. */
 export function redactSensitiveText(text: string, secrets: readonly string[] = []): string {

@@ -1,4 +1,95 @@
-# V3 latency and load measurements
+# Latency and load measurements
+
+## Runtime refactor, December 13, 2026
+
+The comparison uses the original 4.0.0 checkout at `ee04b00` and the unreleased
+working tree on the same Apple M4 Mac. Each checkout used its own locked
+dependencies. All ServiceTitan responses were synthetic. See the
+[reproduction commands](../benchmarks/README.md) and
+[validation scope](releases/VALIDATION-v3.md).
+
+The nine JavaScript files in the built package fell from **2,695,099 to 926,701
+bytes** (65.6% smaller). The build extracts the operation fields used at runtime
+from the full pinned manifest. The complete source contracts still drive the
+contract tests. These sizes exclude npm dependencies, declarations and docs.
+
+| Local operation | Node 22 before | Node 22 after | Node 24 before | Node 24 after |
+| --- | ---: | ---: | ---: | ---: |
+| TypeScript check, seconds | 70.49 | 8.00 | 67.21 | 7.68 |
+| Peak memory during type checking, MiB | 1,699 | 851 | 1,949 | 1,042 |
+| Resolve six mixed routes, ms | 0.346 | 0.0030 | 0.329 | 0.0035 |
+| Create and close a prepared 264-tool session, ms | 1.426 | 0.174 | 1.474 | 0.200 |
+| Render 50 rows in UTC, ms | 0.046 | 0.025 | 0.036 | 0.023 |
+| Render 50 rows in Phoenix time, ms | 0.265 | 0.176 | 0.238 | 0.177 |
+| Store 1,000 rows, ms | 1.055 | 0.126 | 0.872 | 0.145 |
+| Read all stored chunks, ms | 2.028 | 0.207 | 1.211 | 0.209 |
+| Compute 1,000 calendar ages, ms | 47.02 | 5.13 | 59.39 | 5.05 |
+| Search 1,000 cached technicians, ms | 0.365 | 0.017 | 0.362 | 0.019 |
+| Decode 1,000 labor report rows, ms | 0.512 | 0.083 | 0.416 | 0.091 |
+| Rank 1,000 technicians across six reports, ms | 7.07 | 2.09 | 6.29 | 2.70 |
+| Readiness with 31 simulated 5 ms reads, ms | 183.3 | 50.2 | 182.0 | 50.5 |
+
+Type checking uses one `node node_modules/typescript/bin/tsc --noEmit --extendedDiagnostics`
+run per build and Node version, with peak resident memory from macOS
+`/usr/bin/time -l`. The runtime rows show the median time per operation across
+nine batches after two warmups. The 8,192-character retrieval budget needed
+31 chunks instead of 46 and reproduced the original JSON exactly. Readiness
+kept the same request count, running up to four independent probes at a time.
+These are local costs. Network delays, provider quotas and report cooldowns
+still determine much of the time a user waits.
+
+### Built server and MCP client
+
+The SDK launched each build three times per transport and profile. Each steady
+scenario ran 180 reads of 50 CRM rows after 16 warmup reads, at concurrency
+1, 8 and 16. All 12,960 measured steady reads per Node version succeeded across
+the two builds. Times below are medians across the three runs, in milliseconds.
+The startup rows include initialization and listing all 264 tools. The other
+rows show median request latency with eight concurrent callers.
+
+| Scenario | Node 22 before | Node 22 after | Node 24 before | Node 24 after |
+| --- | ---: | ---: | ---: | ---: |
+| Start and list, stdio | 186.7 | 166.9 | 196.8 | 170.8 |
+| Start and list, HTTP | 221.5 | 195.1 | 213.4 | 184.2 |
+| stdio, no upstream delay | 1.800 | 0.964 | 1.421 | 0.678 |
+| HTTP, no upstream delay | 2.703 | 2.255 | 2.187 | 1.612 |
+| stdio, 20 ms upstream delay | 24.39 | 23.48 | 23.82 | 22.97 |
+| HTTP, 20 ms upstream delay | 23.15 | 23.16 | 23.35 | 23.18 |
+
+The largest gains were in local processing. With a 20 ms simulated delay,
+HTTP latency at concurrency eight changed by less than 0.2 ms. At concurrency
+16, median latency for both transports stayed within 1% of the original
+on both Node versions. Three runs cannot establish a reliable difference
+of that size.
+
+The HTTP driver gives each fetch a signal linked to the SDK session. This
+removed a Node 22 listener warning seen with the original load generator.
+Both builds used the same revised driver. No listener thresholds were raised.
+
+### Overload and memory
+
+At 100 scheduled arrivals per second, both builds handled all 300 requests
+on each runtime. At 500 per second, the original and revised builds completed
+1,172 and 1,177 of 1,500 on Node 22, and 1,176 and 1,179 on Node 24.
+The remaining calls received the expected busy response. All recovery reads
+succeeded, including after closing 40 sessions. The separate 30-second runs
+at eight concurrent calls completed without errors.
+
+A follow-up sent bursts of 64 concurrent HTTP requests to 12 fresh processes
+per build and Node version, alternating which build ran first. Each process
+handled one cold burst and three warm bursts, with 16 recovery reads after
+each burst. On Node 24 the median first burst completed **16 calls versus 24**
+on the original. Node 22 had a median of 24 for both. Warm bursts had a
+median of 16 on both builds and runtimes. The session limit remains 16
+concurrent tool calls. The number accepted across a burst also depends on
+whether earlier calls finish while later calls are arriving. Every rejected
+call reported busy, and every recovery read succeeded.
+
+After three 1,000-read rounds and 24 closed sessions in a separate process,
+post-GC heap use fell from 42.63 to 35.44 MiB on Node 22 and from 41.50 to
+36.79 MiB on Node 24. First-to-last round heap growth stayed below 1 MiB
+for both builds. These short diagnostics cannot establish long-term memory
+behavior. The latency runs used normal garbage collection.
 
 ## October 25, 2026 focused security-patch protocol check
 
