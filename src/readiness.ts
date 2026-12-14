@@ -80,7 +80,7 @@ function planReports(tools: readonly Readonly<ToolDeclaration>[], reports: boole
 // worker pulls the next independent GET only after its previous one settles.
 const PROBE_CONCURRENCY = 4;
 
-async function runProbes<T, R>(plan: readonly T[], check: (item: T) => Promise<R>): Promise<R[]> {
+async function runProbes<T, R>(client: ServiceTitanClient, plan: readonly T[], check: (item: T) => Promise<R>): Promise<R[]> {
   const { signal } = getRequestContext();
   const results = new Array<R>(plan.length);
   let next = 0;
@@ -94,7 +94,10 @@ async function runProbes<T, R>(plan: readonly T[], check: (item: T) => Promise<R
     }
   }
 
-  await Promise.all(Array.from({ length: Math.min(plan.length, PROBE_CONCURRENCY) }, worker));
+  // Embedded and fixture clients may not expose a capacity. Never rely on
+  // the queue to absorb a burst from our own readiness check.
+  const workers = Math.min(plan.length, PROBE_CONCURRENCY, client.maxConcurrentRequests ?? PROBE_CONCURRENCY);
+  await Promise.all(Array.from({ length: workers }, worker));
   return results;
 }
 
@@ -127,7 +130,7 @@ async function checkModules(
     }
   }
 
-  const byPath = new Map<string, ModuleStatus>(await runProbes([...paths], async path => {
+  const byPath = new Map<string, ModuleStatus>(await runProbes(client, [...paths], async path => {
     try {
       await client.get(path, { page: 1, pageSize: 1 });
       return [path, { status: "available" }] as const;
@@ -200,7 +203,7 @@ export async function checkCatalogReadiness(
 
   const tools = catalog.getSelectedTools();
   const modules = await checkModules(client, tools, options.domains);
-  const reports = await runProbes(planReports(tools, options.reports), item => checkReport(client, config, item));
+  const reports = await runProbes(client, planReports(tools, options.reports), item => checkReport(client, config, item));
   const partial = modules.some(probe => probe.status !== "available")
     || reports.some(report => report.required && report.status !== "available");
   const limitations = [

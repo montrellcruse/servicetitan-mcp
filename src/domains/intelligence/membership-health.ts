@@ -1,3 +1,4 @@
+import { invoiceTotal } from "./amounts.js";
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
@@ -7,7 +8,6 @@ import { toolError, toolResult } from "../../utils.js";
 import {
   fetchAllPages,
   fetchWithWarning,
-  firstValue,
   round,
   safeDivide,
   sumBy,
@@ -113,10 +113,6 @@ function parseMembershipConversionReport(report: ReportExecution | null): Busine
   );
 }
 
-function invoiceTotal(invoice: GenericRecord): number {
-  return toNumber(firstValue(invoice, ["total", "amount", "invoiceTotal"]));
-}
-
 export function registerIntelligenceMembershipHealthTool(
   client: ServiceTitanClient,
   registry: ToolRegistrar,
@@ -133,7 +129,8 @@ export function registerIntelligenceMembershipHealthTool(
     handler: async (params) => {
       try {
         const input = membershipHealthSchema.parse(params);
-        const { startIso, endIso } = toDateRange(input.startDate, input.endDate, registry.timezone);
+        // Invoice dates are provider calendar days, not tenant-local timestamps.
+        const { startIso, endIso } = toDateRange(input.startDate, input.endDate, "UTC");
         const warnings: string[] = [];
 
         const reportParams: Array<{ name: string; value: string }> = [

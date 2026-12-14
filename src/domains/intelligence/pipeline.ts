@@ -1,3 +1,4 @@
+import { estimateValue } from "./amounts.js";
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
@@ -73,10 +74,6 @@ function parseSalesReport(report: ReportExecution | null): SalesByTechnician[] {
   }
 
   return result;
-}
-
-function estimateValue(estimate: GenericRecord): number {
-  return toNumber(firstValue(estimate, ["total", "amount", "subtotal"]));
 }
 
 function estimateGroup(estimate: GenericRecord): PipelineGroup {

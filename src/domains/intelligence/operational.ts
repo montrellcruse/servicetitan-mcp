@@ -1,3 +1,4 @@
+import { invoiceTotal, paymentAmount, estimateValue } from "./amounts.js";
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
@@ -7,13 +8,11 @@ import {
   currentDateInTimezone,
   fetchAllPages,
   fetchWithWarning,
-  firstValue,
   formatCurrency,
   normalizeStatus,
   round,
   safeDivide,
   sumBy,
-  toNumber,
   toText,
   toSingleDayRange,
 } from "./helpers.js";
@@ -35,18 +34,6 @@ interface UpcomingJob {
   locationAddress: string;
   jobType: string;
   assignedTechnicians: string;
-}
-
-function revenueFromInvoice(invoice: GenericRecord): number {
-  return toNumber(firstValue(invoice, ["total", "amount", "invoiceTotal"]));
-}
-
-function amountFromPayment(payment: GenericRecord): number {
-  return toNumber(firstValue(payment, ["amount", "total", "paymentAmount"]));
-}
-
-function amountFromEstimate(estimate: GenericRecord): number {
-  return toNumber(firstValue(estimate, ["total", "amount", "subtotal"]));
 }
 
 function statusIn(status: string, values: string[]): boolean {
@@ -221,9 +208,9 @@ export function registerIntelligenceDailySnapshotTool(
           }
         }
 
-        const invoicedRevenue = round(sumBy(invoices, revenueFromInvoice), 2);
-        const collectedRevenue = round(sumBy(payments, amountFromPayment), 2);
-        const estimatesSoldValue = round(sumBy(soldEstimates, amountFromEstimate), 2);
+        const invoicedRevenue = round(sumBy(invoices, invoiceTotal), 2);
+        const collectedRevenue = round(sumBy(payments, paymentAmount), 2);
+        const estimatesSoldValue = round(sumBy(soldEstimates, estimateValue), 2);
 
         const allUpcomingJobs = parseUpcomingJobsReport(upcomingJobsReport);
         const upcomingJobs = allUpcomingJobs.slice(0, MAX_UPCOMING_JOBS);

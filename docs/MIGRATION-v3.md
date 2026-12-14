@@ -1,5 +1,9 @@
 # ServiceTitan MCP upgrade guide
 
+## Unreleased read validation
+
+Successful tool responses keep their existing shape. Analytics that receive contradictory list metadata, overlapping entity IDs, an exhausted page budget or an unusable monetary amount now return a tool error instead of an unverified total. Do not substitute zero for that error. Retry with a smaller date range when the page limit is reached. Ordinary source outages can still produce partial results with `_warnings`; check those before using a metric. Membership service revenue now follows the same invoice calendar days as the daily snapshot.
+
 ## Upgrading from 3.x to 4
 
 Update the version pin in your MCP launcher to `@rowvyn/servicetitan-mcp@4.0.0`, keeping your credentials and tool profile. Reconnect and run `st_readiness_check` for that company before resuming saved workflows.

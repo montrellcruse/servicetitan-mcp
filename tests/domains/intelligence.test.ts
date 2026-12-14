@@ -1057,6 +1057,20 @@ describe("intelligence domain", () => {
     expectAllNumbersFinite(payload);
   });
 
+  it("queries membership invoices by provider day even outside UTC", async () => {
+    const { handlers, getMock, postMock } = createContext({ timezone: "America/Phoenix" });
+    postMock.mockResolvedValue(EMPTY_REPORT);
+    getMock.mockResolvedValue({ data: [{ total: "12.50" }], hasMore: false });
+    const result = await getHandler(handlers, "intel_membership_health")({
+      startDate: "2026-01-01", endDate: "2026-01-31", includeServiceRevenue: true,
+    });
+    expect(payloadFrom(result).totalServiceRevenue).toBe(12.5);
+    expect(getMock).toHaveBeenCalledWith("/tenant/{tenant}/invoices", expect.objectContaining({
+      invoicedOnOrAfter: "2026-01-01T00:00:00.000Z",
+      invoicedOnBefore: "2026-01-31T23:59:59.999Z",
+    }));
+  });
+
   it("intel_membership_health computes retention and total revenue context", async () => {
     const { handlers, getMock, postMock } = createContext();
     const handler = getHandler(handlers, "intel_membership_health");
@@ -2222,6 +2236,53 @@ describe("intelligence domain", () => {
     expect(payload._warnings).toEqual([
       "Call data unavailable: calls down",
     ]);
+  });
+
+  it("does not report or cache incomplete invoice revenue as a partial sum or a false zero", async () => {
+    const { handlers, getMock, postMock } = createContext();
+    const snapshot = getHandler(handlers, "intel_daily_snapshot");
+    const input = { date: "2026-12-12" };
+    let reads = 0;
+    getMock.mockImplementation(async (path: string) => {
+      if (!path.endsWith("/invoices")) return { data: [], hasMore: false };
+      const data = [{ id: 1, total: 100 }, { id: 2, total: 200 }];
+      return { data: ++reads === 1 ? data.slice(0, 1) : data, totalCount: 2, hasMore: false };
+    });
+    postMock.mockResolvedValue(EMPTY_REPORT);
+    const short = await snapshot(input);
+    expect(short.isError).toBe(true);
+    expect(short.content[0].text).toMatch(/totalCount/);
+    expect(payloadFrom(await snapshot(input)).revenue.invoiced).toBe(300);
+    expect(payloadFrom(await snapshot(input)).revenue.invoiced).toBe(300);
+    expect(reads).toBe(2);
+  });
+
+  it.each([
+    ["invoices", { total: "100oops" }],
+    ["payments", { amount: "1,250.00" }],
+    ["estimates", { total: null }],
+  ])("refuses invalid %s amounts instead of guessing a number", async (feed, row) => {
+    const { handlers, getMock, postMock } = createContext();
+    getMock.mockImplementation(async (path: string) => ({
+      data: path.endsWith("/" + feed) ? [row] : [], hasMore: false,
+    }));
+    postMock.mockResolvedValue(EMPTY_REPORT);
+    const result = await getHandler(handlers, "intel_daily_snapshot")({ date: "2026-12-01" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/invalid .*amount/i);
+  });
+
+  it("keeps actual zero amounts, numeric strings and credits distinct from missing amounts", async () => {
+    const { handlers, getMock, postMock } = createContext();
+    getMock.mockImplementation(async (path: string) => {
+      const rows = path.endsWith("/invoices") ? [{ total: "20.50" }, { total: "-5.25" }]
+        : path.endsWith("/payments") ? [{ amount: 0, total: 99 }]
+        : path.endsWith("/estimates") ? [{ subtotal: "75" }] : [];
+      return { data: rows, totalCount: rows.length, hasMore: false };
+    });
+    postMock.mockResolvedValue(EMPTY_REPORT);
+    const result = await getHandler(handlers, "intel_daily_snapshot")({ date: "2026-12-01" });
+    expect(payloadFrom(result).revenue).toEqual({ invoiced: 15.25, collected: 0, estimatesSold: 75 });
   });
 
   it("intel_daily_snapshot handles empty day without errors", async () => {

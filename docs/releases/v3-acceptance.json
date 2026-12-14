@@ -12,7 +12,7 @@
     "independentCompanyCertification": false,
     "dashboardParity": false
   },
-  "sourceFingerprint": "b2d413015aaa351e31f0dc16d4109d49391a7193c96d273572fa8ad9344075a4",
+  "sourceFingerprint": "c1a9169f37698505ae0329b71023d3234e38a68335865de5d33adedfbcf79f09",
   "gates": {
     "maintenance": {
       "status": "passed",
@@ -21,13 +21,13 @@
     },
     "contracts": {
       "status": "passed",
-      "coverage": "All 580 pinned operations, 474 handler associations and 210 official request body schemas were checked. Synthetic comparisons sampled 472 adapters across 2,832 direct calls per runtime. They do not cover every possible request.",
+      "coverage": "580 pinned operations, 474 handler associations and 210 request body schemas. The wider adapter comparison in the previous validation section was performed on the earlier refactor.",
       "summary": "VALIDATION-v3.md",
       "boundary": "Pinned contracts and 210 official request body schemas verified, including 44 registered export requests and five documented exclusions. No live write verification."
     },
     "analytics": {
       "status": "passed",
-      "boundary": "Synthetic analytics, complete pagination, cache isolation and scorecard and labor regressions passed on both runtimes. No live metric reconciliation for this candidate.",
+      "boundary": "Tested complete and contradictory list pages, retry after an inconsistent invoice count, monetary validation, cache isolation, local day boundaries and report fixtures. No live metric reconciliation.",
       "summary": "VALIDATION-v3.md"
     },
     "interface": {
@@ -38,45 +38,46 @@
     "runtimeMatrix": {
       "status": "passed",
       "runtimes": [
-        "22.20.0",
+        "22.23.5",
         "24.22.3"
       ],
       "platform": "darwin-arm64",
       "testFiles": 55,
-      "testsPerRuntime": 723,
+      "testsPerRuntime": 750,
       "wireTestsPerRuntime": 29,
       "packagingTestsPerRuntime": 2,
       "summary": "VALIDATION-v3.md",
       "packagingPassedPerRuntime": 2,
       "packagingSkippedPerRuntime": 0,
       "boundary": "Clean installs, pinned contracts, types, lint, coverage, wire, discovery and packaging passed locally on macOS arm64. Docker context was tested without building an image. Remote CI was not run.",
-      "sourceFingerprint": "b2d413015aaa351e31f0dc16d4109d49391a7193c96d273572fa8ad9344075a4"
+      "sourceFingerprint": "c1a9169f37698505ae0329b71023d3234e38a68335865de5d33adedfbcf79f09"
     },
     "packageSmoke": {
       "status": "passed",
       "summary": "VALIDATION-v3.md",
-      "boundary": "Both runtimes checked package imports, TypeScript declarations, five profiles and CLI stdio with locked production dependencies and a fresh tarball install. Extracted files matched across npm 10 and 11. Compressed archive hashes differ and precede this record. The primary hash is for Node 24.",
-      "javascriptBuildSha256": "c7978d552a0068fe41aa4a07698b37a3c4ca5dd6f81707ebb95a1f8a66a8b7b0",
-      "typescriptDeclarationsSha256": "e2383be85080854569c21348c36245f37fb4b275433e12abd636d3e06117ce9b",
+      "boundary": "Fresh local package installs with consumer-resolved dependencies passed imports, strict TypeScript with Node ambient types, CLI stdio and five profiles. Extracted packages matched across npm 10 and 11. Recorded archive hashes precede the validation document and acceptance record updates. The primary archive hash is for Node 24.",
+      "javascriptBuildSha256": "e20ccfff32fd2e8169090c1dcd7ab637cb705507e3d7081509b9a675b743dfda",
+      "typescriptDeclarationsSha256": "66ecc0f0b305bbd8c30a9ce65ddedac9d3aa9ff88e846ffe6555c57fde580b9d",
       "runtimes": [
-        "22.20.0",
+        "22.23.5",
         "24.22.3"
       ],
       "profilesPerRuntime": 5,
       "upstreamCalls": 0,
       "digestAlgorithm": "SHA256 of sorted build-relative paths + NUL + exact bytes + NUL, calculated separately for JavaScript and declarations",
-      "testedArchiveSha256": "f6a4b40c91cb3d654f47d5ebadd04f1af0033a573a998fc0cdb9757845639760",
-      "archiveFiles": 179,
-      "sourceFingerprint": "b2d413015aaa351e31f0dc16d4109d49391a7193c96d273572fa8ad9344075a4",
+      "testedArchiveSha256": "fb34af8e73d9c8897b6b61f1b2ef78c1645359573c8409606eceb2a9fac4eb68",
+      "archiveFiles": 180,
+      "sourceFingerprint": "c1a9169f37698505ae0329b71023d3234e38a68335865de5d33adedfbcf79f09",
       "testedArchiveSha256ByNode": {
-        "v22.20.0": "afd86a0faa46f67e316caaf1ad30e5931c605428b5293c0e292bcd50971c10f1",
-        "v24.22.3": "f6a4b40c91cb3d654f47d5ebadd04f1af0033a573a998fc0cdb9757845639760"
-      }
+        "v22.23.5": "7985373527960cd939b6a55f40ae2027dd8042341f9f97305d6dc650501a4ab9",
+        "v24.22.3": "fb34af8e73d9c8897b6b61f1b2ef78c1645359573c8409606eceb2a9fac4eb68"
+      },
+      "testedArchiveSourceFingerprint": "771c73788145093d84fb4044ee55a8cf2590bb96f48a48019bc18b0f219abf4c"
     },
     "liveProduction": {
       "status": "pending",
       "summary": "VALIDATION-v3.md",
-      "boundary": "Published 4.0.0 evidence belongs to that release. The local runtime refactor requires a fresh authorized read-only production check before publication."
+      "boundary": "The published 4.0.0 evidence is historical. Finalize a new version and run a fresh authorized read-only production check on its exact release source."
     },
     "liveIntegration": {
       "status": "scoped_out",
@@ -90,7 +91,7 @@
     },
     "latencyAndLoad": {
       "status": "passed",
-      "boundary": "Both runtimes passed the local analytics, client load, protocol and retained-memory checks. Measurements use synthetic fixtures on loopback. Older production and v2 results remain historical.",
+      "boundary": "Local fixture checks only. The read-validation follow-up uses a focused comparison against the merged runtime refactor. Earlier benchmark timings, capacity comparisons and production results are historical.",
       "summary": "../BENCHMARKS.md",
       "fullMatrixCommit": "786f15b1ada4e73434f3da829d79271afb0054a1",
       "fullMatrixJavascriptBuildSha256": "6f749dae3e0e85ddf4a69838583ff60c6e319469503c87c99c277b574d03f846",
@@ -148,13 +149,13 @@
       "candidateClientLoad": {
         "status": "passed",
         "runtimes": [
-          "22.20.0",
+          "22.23.5",
           "24.22.3"
         ],
         "loadScenariosPerRuntime": 10,
         "faultScenariosPerRuntime": 9,
         "upstream": "controlled adapter only",
-        "sourceFingerprint": "b2d413015aaa351e31f0dc16d4109d49391a7193c96d273572fa8ad9344075a4"
+        "sourceFingerprint": "771c73788145093d84fb4044ee55a8cf2590bb96f48a48019bc18b0f219abf4c"
       },
       "runtimeRefactor": {
         "date": "2026-12-13",
@@ -174,6 +175,22 @@
         "coldBurstsPerBuildAndRuntime": 12,
         "warmBurstsPerBuildAndRuntime": 36,
         "scope": "Full comparisons used the same runtime bytes before benchmark notes were finalized. A focused protocol rerun and client-load checks verified the final source on both Node versions."
+      },
+      "readValidation": {
+        "runtimes": [
+          "22.23.5",
+          "24.22.3"
+        ],
+        "baseCommit": "a20e25bf8c1ae98c8aec635161ab6fb3db5a146f",
+        "previousSourceFingerprint": "b2d413015aaa351e31f0dc16d4109d49391a7193c96d273572fa8ad9344075a4",
+        "measuredSourceFingerprint": "771c73788145093d84fb4044ee55a8cf2590bb96f48a48019bc18b0f219abf4c",
+        "javascriptBuildSha256": "e20ccfff32fd2e8169090c1dcd7ab637cb705507e3d7081509b9a675b743dfda",
+        "steadyScenariosPerRuntime": 24,
+        "samplesPerScenario": 32,
+        "soakSecondsPerBuild": 3,
+        "closedSessionsPerBuild": 40,
+        "retainedMemoryReadsPerBuild": 3048,
+        "scope": "Both runtimes passed analytics, controlled overload and recovery, session churn and three post-GC rounds per build before the evidence update. No live calls or throughput certification."
       }
     },
     "discoveryCompatibility": {

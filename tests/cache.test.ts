@@ -348,6 +348,19 @@ describe("ReferenceDataCache", () => {
     expect(loader).toHaveBeenCalledTimes(100);
   });
 
+  it("retries a short reference feed and caches only the complete result", async () => {
+    const data = [{ id: 1, name: "One" }, { id: 2, name: "Two" }];
+    const loader = vi.fn()
+      .mockResolvedValueOnce({ data: data.slice(0, 1), totalCount: 2, hasMore: false })
+      .mockResolvedValueOnce({ data, totalCount: 2, hasMore: false });
+    const cache = new ReferenceDataCache();
+    const client = makeClient(loader);
+    await expect(cache.getTechnicians(client)).rejects.toThrow(/totalCount/);
+    expect(await cache.getTechnicians(client)).toEqual(data);
+    expect(await cache.getTechnicians(client)).toEqual(data);
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects and does not cache an empty page that claims more data", async () => {
     const loader=vi.fn().mockResolvedValue({data:[],hasMore:true,page:1});
     const cache=new ReferenceDataCache(60_000,{warn:vi.fn()});

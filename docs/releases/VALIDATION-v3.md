@@ -1,5 +1,36 @@
 # Stable read-only validation
 
+## Unreleased read validation, December 13, 2026
+
+The follow-up to `a20e25b` keeps the package at 4.0.0 for development.
+Publishing requires an unused version and a new, authorized read-only
+production check on the final release source. No tenant calls or writes
+were made for this candidate.
+
+Local checks on macOS arm64 used Node 22.23.5 and 24.22.3. Each clean
+install passed type checking, lint, the pinned contracts, 750 tests in 55
+files with coverage, 29 built wire tests, nine discovery configurations,
+two packaging tests and five benchmark harness tests. The Docker test
+inspected a synthetic build context, not an image. Both npm audits reported
+zero findings. The JavaScript and declarations matched across runtimes,
+and regenerating the 458-tool catalog produced no diff.
+
+The built MCP rejected a synthetic page with one invoice and a declared
+count of two. Retrying the same request fetched both invoices and returned
+the expected total without waiting for cache expiry. Additional synthetic
+checks per runtime accepted 500 complete lists and rejected 1,000
+contradictory totals. Local day boundaries matched the first and last
+millisecond of all 365 days of 2026 in 12 time zones. A restricted client
+with one active slot and one waiting slot completed four module reads and
+18 report definition reads without false readiness failures.
+
+Fresh tarball installs passed the import, strict TypeScript consumer,
+five discovery profiles and CLI stdio checks. The archive hashes in the
+[acceptance record](v3-acceptance.json) identify the tested packages before
+the evidence update, not a published artifact. The runtime refactor results
+below describe the earlier build; do not treat its timings as a new
+performance comparison.
+
 ## Unreleased runtime refactor, December 13, 2026
 
 The working tree retains the 4.0.0 package version and the `readonly-v1`

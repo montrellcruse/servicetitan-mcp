@@ -27,6 +27,52 @@ describe("bounded list pagination", () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    { data: [{ id: 1 }], hasMore: false, totalCount: 2 },
+    { data: [{ id: 1 }], hasMore: false, totalCount: 0 },
+    { data: [{ id: 1 }], hasMore: true, totalCount: 1 },
+    { data: [], hasMore: false, totalCount: -1 },
+    { data: [], hasMore: false, totalCount: 1.5 },
+    { data: [], hasMore: false, totalCount: "0" },
+    { data: [], hasMore: false, totalCount: Number.MAX_SAFE_INTEGER + 1 },
+    { data: [{ id: 1 }] },
+    { data: [{ id: 1 }, { id: 2 }], hasMore: false, pageSize: 1 },
+    { data: [null], hasMore: false },
+    { data: [], hasMore: false, pageSize: null },
+  ])("refuses impossible or incomplete envelopes without another request: %j", async response => {
+    const get = vi.fn().mockResolvedValue(response);
+    await expect(readPages(client(get), path, {}, 3)).rejects.toThrow(/Malformed paginated response/);
+    expect(get).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { data: [{ id: 2 }], totalCount: 3 },
+    { data: [{ id: 2 }, { id: 3 }] },
+    { data: [] },
+    { data: [{ id: "1" }] },
+  ])("rejects a contradictory final page: %j", async last => {
+    const get = vi.fn()
+      .mockResolvedValueOnce({ data: [{ id: 1 }], totalCount: 2, hasMore: true })
+      .mockResolvedValueOnce({ ...last, hasMore: false });
+    await expect(readPages(client(get), path, {}, 2)).rejects.toThrow(/Malformed paginated response/);
+  });
+
+  it("accepts an optional total first supplied on a later page and a verified empty feed", async () => {
+    const get = vi.fn()
+      .mockResolvedValueOnce({ data: [{ id: 1 }], totalCount: null, hasMore: true })
+      .mockResolvedValueOnce({ data: [{ id: 2 }], totalCount: 2, hasMore: false })
+      .mockResolvedValueOnce({ data: [], totalCount: 0, hasMore: false });
+    await expect(readPages(client(get), path, {}, 2)).resolves.toMatchObject({ totalCount: 2 });
+    await expect(readPages(client(get), path, {}, 1)).resolves.toEqual({ data: [], totalCount: 0 });
+  });
+
+  it("does not treat a missing continuation envelope as the last page", async () => {
+    const get = vi.fn()
+      .mockResolvedValueOnce({ data: [{ id: 1 }], hasMore: true })
+      .mockResolvedValueOnce([{ id: 2 }]);
+    await expect(readPages(client(get), path, {}, 2)).rejects.toThrow(/continuation/);
+  });
+
   it("does not start a speculative read beyond the page cap", async () => {
     const get = vi.fn().mockResolvedValue({ data: [{ id: 1 }], hasMore: true });
     await expect(readPages(client(get), path, {}, 1)).rejects.toBeInstanceOf(PaginationLimitError);

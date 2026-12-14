@@ -112,6 +112,9 @@ export class ServiceTitanClient {
     positiveInteger(options.authTimeoutMs ?? 15_000, "authTimeoutMs");
   }
 
+  /** Admission capacity for callers scheduling bounded groups of reads. */
+  get maxConcurrentRequests(): number { return this.gate.limit; }
+
   // Infer the public fields from the snapshot. A private field's type is
   // erased from emitted declarations, so typeof this.counters loses the keys.
   getMetrics() {

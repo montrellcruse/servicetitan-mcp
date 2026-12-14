@@ -1,6 +1,6 @@
 import type { ServiceTitanClient } from "../../client.js";
 import { isRecord } from "../../json.js";
-import { readPages, type PagedResult } from "../../pagination.js";
+import { PaginationIntegrityError, PaginationLimitError, readPages, type PagedResult } from "../../pagination.js";
 
 const DEFAULT_MAX_PAGES = Number(process.env.ST_INTEL_MAX_PAGES) || 20;
 
@@ -28,6 +28,9 @@ export async function fetchWithWarning<T>(
   try {
     return await fetcher();
   } catch (error: unknown) {
+    // An empty fallback would turn a corrupt invoice or payment page into
+    // a convincing zero. Do not expose or cache a result built from it.
+    if (error instanceof PaginationIntegrityError || error instanceof PaginationLimitError) throw error;
     warnings.push(`${label} unavailable: ${getErrorMessage(error)}`);
     return fallback;
   }
