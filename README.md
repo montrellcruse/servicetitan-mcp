@@ -6,7 +6,7 @@
 
 A ServiceTitan MCP package for independently configured companies. The server uses pinned official API contracts, read-only discovery, configurable report bindings, and explicit data-completeness checks.
 
-Built by [Rowvyn](https://rowvyn.com). Version **4.0.0** provides stable read-only support under the `readonly-v1` policy: one separately configured runtime per company, followed by that company's readiness and report-definition validation. Read the [upgrade guide](docs/MIGRATION-v3.md#upgrading-from-3x-to-4) before upgrading.
+Built by [Rowvyn](https://rowvyn.com). Version **4.1.0** provides stable read-only support under the `readonly-v1` policy: one separately configured runtime per company, followed by that company's readiness and report-definition validation. Read the [upgrade guide](docs/MIGRATION-v3.md) before upgrading.
 
 ## Start with a focused profile
 
@@ -28,7 +28,7 @@ For analytics:
   "mcpServers": {
     "servicetitan": {
       "command": "npx",
-      "args": ["-y", "@rowvyn/servicetitan-mcp@4.0.0"],
+      "args": ["-y", "@rowvyn/servicetitan-mcp@4.1.0"],
       "env": {
         "ST_CLIENT_ID": "your-client-id",
         "ST_CLIENT_SECRET": "your-client-secret",
@@ -51,7 +51,7 @@ For CRM:
   "mcpServers": {
     "servicetitan": {
       "command": "npx",
-      "args": ["-y", "@rowvyn/servicetitan-mcp@4.0.0"],
+      "args": ["-y", "@rowvyn/servicetitan-mcp@4.1.0"],
       "env": {
         "ST_CLIENT_ID": "your-client-id",
         "ST_CLIENT_SECRET": "your-client-secret",

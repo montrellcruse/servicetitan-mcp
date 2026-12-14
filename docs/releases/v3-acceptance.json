@@ -1,5 +1,5 @@
 {
-  "version": "4.0.0",
+  "version": "4.1.0",
   "supportPolicy": {
     "id": "readonly-v1",
     "stableOperations": [
@@ -12,7 +12,7 @@
     "independentCompanyCertification": false,
     "dashboardParity": false
   },
-  "sourceFingerprint": "61710d32a38ef4d7bf036f01c1a87679c65864e97eaa6886f2fdad74207e6030",
+  "sourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5",
   "gates": {
     "maintenance": {
       "status": "passed",
@@ -27,7 +27,7 @@
     },
     "analytics": {
       "status": "passed",
-      "boundary": "Tested complete and contradictory list pages, page-size drift and retry, canonical call identity, exact int64 list IDs, monetary validation, cache isolation, local day boundaries and report fixtures. No live metric reconciliation.",
+      "boundary": "Fixtures covered list integrity, changing page sizes, exact int64 IDs, duplicate campaign calls, invalid amounts, cache isolation, time zones and report contracts. On both installed builds, conflicting source-call pointers withheld credit and booking rate. A corrected retry restored the metrics and the next read hit the cache. See liveProduction for the separate production sample.",
       "summary": "VALIDATION-v3.md"
     },
     "interface": {
@@ -50,13 +50,13 @@
       "packagingPassedPerRuntime": 2,
       "packagingSkippedPerRuntime": 0,
       "boundary": "Clean installs, pinned contracts, types, lint, coverage, wire, discovery and packaging passed locally on macOS arm64. Docker context was tested without building an image. GitHub CI is tracked separately.",
-      "sourceFingerprint": "61710d32a38ef4d7bf036f01c1a87679c65864e97eaa6886f2fdad74207e6030"
+      "sourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5"
     },
     "packageSmoke": {
       "status": "passed",
       "summary": "VALIDATION-v3.md",
-      "boundary": "Fresh local package installs with consumer-resolved dependencies passed imports, strict TypeScript with Node ambient types, CLI stdio and five profiles. Extracted packages matched across npm 10 and 11. Recorded archive hashes precede the validation document and acceptance record updates. The primary archive hash is for Node 24.",
-      "javascriptBuildSha256": "7f6797165667628700e94a3f9b5b228e37337a2c566d4a309c780d9133fdd863",
+      "boundary": "Fresh installs on both Node majors passed imports, strict TypeScript, CLI stdio and five profiles. All 180 extracted files matched across npm 10 and 11. The archive hashes precede the acceptance JSON update. The primary hash identifies the installed Node 24 package used for production checks.",
+      "javascriptBuildSha256": "e70dc8011cacb05c8c89de051b74e080a17794b0550833260652d6c7ac31ccf2",
       "typescriptDeclarationsSha256": "5e88b0c9c56a3ae81b998a4cdc0a67c43cce5868a27815c207a51db5ae4a0461",
       "runtimes": [
         "22.23.5",
@@ -65,19 +65,51 @@
       "profilesPerRuntime": 5,
       "upstreamCalls": 0,
       "digestAlgorithm": "SHA256 of sorted build-relative paths + NUL + exact bytes + NUL, calculated separately for JavaScript and declarations",
-      "testedArchiveSha256": "bf8325f8b552a8bd04cd9c2367ba0fdce35a8cbf88f4b7feeee7b4a81de4cc6a",
+      "testedArchiveSha256": "32265a2f234eabeee59743f04aedd29f84c35e0d4afb23cb830b2d5584523104",
       "archiveFiles": 180,
-      "sourceFingerprint": "61710d32a38ef4d7bf036f01c1a87679c65864e97eaa6886f2fdad74207e6030",
+      "sourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5",
       "testedArchiveSha256ByNode": {
-        "v22.23.5": "13bf1d16253a9d2b8f8835300b709d018271143a550da6062d8f90b1ea761a8a",
-        "v24.22.3": "bf8325f8b552a8bd04cd9c2367ba0fdce35a8cbf88f4b7feeee7b4a81de4cc6a"
+        "v22.23.5": "b237b49466883ea85db429b30cf7373276fd4c07042f964e1330e0d554e6bb07",
+        "v24.22.3": "32265a2f234eabeee59743f04aedd29f84c35e0d4afb23cb830b2d5584523104"
       },
-      "testedArchiveSourceFingerprint": "682689c95ecb493708e5bf0c3e7221f567d070996f239027d990b0d90d070df5"
+      "testedArchiveSourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5"
     },
     "liveProduction": {
-      "status": "pending",
+      "status": "passed",
       "summary": "VALIDATION-v3.md",
-      "boundary": "The published 4.0.0 evidence is historical. Finalize a new version and run a fresh authorized read-only production check on its exact release source."
+      "checkedAt": "2026-12-14T02:21:58.923Z",
+      "sourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5",
+      "packageVersion": "4.1.0",
+      "node": "v24.22.3",
+      "freshTenantCalls": 55,
+      "successfulOAuthRequests": 3,
+      "statusCounts": {
+        "200": 55
+      },
+      "readiness": {
+        "ready": true,
+        "modules": 14,
+        "definitions": 18
+      },
+      "checks": {
+        "readinessResourceReads": 31,
+        "dailySnapshotReads": 24,
+        "distinctSnapshotDays": 2,
+        "comparedWithFetchedRows": [
+          "appointment and job counts",
+          "invoice calendar dates and totals",
+          "collections",
+          "sold estimate subtotals",
+          "distinct calls",
+          "upcoming job count"
+        ],
+        "conflictingSourcePointers": "The first day had conflicting source-call pointers. The tool warned and withheld booking credit and booking rate. These metrics remain unverified for that day.",
+        "secondDay": "All compared measures matched. The only warning described the 20-job preview limit. The full upcoming job count matched the report."
+      },
+      "verificationHistory": "The first comparison used incorrect payment and estimate fields. Rechecking against DetailedPaymentResponse.total and EstimateResponse.subtotal resolved both differences. The first day still failed the no-warning assertion because of the conflicting pointers. A second day passed with no unavailable sources. Call counts include the initial comparison and both follow-ups.",
+      "testedArchiveSha256": "32265a2f234eabeee59743f04aedd29f84c35e0d4afb23cb830b2d5584523104",
+      "javascriptBuildSha256": "e70dc8011cacb05c8c89de051b74e080a17794b0550833260652d6c7ac31ccf2",
+      "boundary": "One production company, installed candidate, bounded GETs and read-only Report 163 queries with redirects disabled. No business mutations, independent-company certification, dashboard reconciliation or confirmation of every endpoint. Cache retry behavior was tested with fixtures."
     },
     "liveIntegration": {
       "status": "scoped_out",
@@ -191,6 +223,17 @@
         "closedSessionsPerBuild": 40,
         "retainedMemoryReadsPerBuild": 3048,
         "scope": "Both runtimes passed analytics, controlled overload and recovery, session churn and three post-GC rounds per build before the evidence update. No live calls or throughput certification."
+      },
+      "release410": {
+        "sourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5",
+        "javascriptBuildSha256": "e70dc8011cacb05c8c89de051b74e080a17794b0550833260652d6c7ac31ccf2",
+        "runtimes": [
+          "22.23.5",
+          "24.22.3"
+        ],
+        "loadScenariosPerRuntime": 10,
+        "faultScenariosPerRuntime": 9,
+        "scope": "Local analytics fixtures and controlled client load, fault and recovery checks. The earlier protocol, memory and timing measurements describe their original builds."
       }
     },
     "discoveryCompatibility": {
@@ -225,10 +268,11 @@
     }
   },
   "releasePreparation": {
-    "date": "2026-11-25",
+    "date": "2026-12-13",
     "status": "passed",
-    "scope": "Major version for intentional analytics response compatibility changes, current install pins, migration notes, and renewed artifact evidence.",
-    "sourceFingerprint": "64cc7ee1fd4f3d98bf7b485cee906a4224aa624271dd0a6cc3586c04b4b84a98"
+    "baseCommit": "760541eb0688d434d1b89c26558872f5f9db07c0",
+    "scope": "Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes.",
+    "sourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5"
   },
   "maintenanceRefresh": {
     "date": "2026-11-15",
@@ -443,6 +487,12 @@
       "loadScenariosPerRuntime": 10,
       "faultScenariosPerRuntime": 9,
       "upstream": "controlled adapter only",
+      "sourceFingerprint": "64cc7ee1fd4f3d98bf7b485cee906a4224aa624271dd0a6cc3586c04b4b84a98"
+    },
+    "releasePreparation": {
+      "date": "2026-11-25",
+      "status": "passed",
+      "scope": "Major version for intentional analytics response compatibility changes, current install pins, migration notes, and renewed artifact evidence.",
       "sourceFingerprint": "64cc7ee1fd4f3d98bf7b485cee906a4224aa624271dd0a6cc3586c04b4b84a98"
     }
   }
