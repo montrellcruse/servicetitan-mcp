@@ -1,6 +1,17 @@
 # Stable read-only validation
 
-## Unreleased read validation, December 13, 2026
+## 4.1.0 release validation
+
+The [acceptance record](v3-acceptance.json) identifies the 4.1.0 source,
+installed package checks and production read scope. The package includes
+that record, so the tested archive hashes precede the final evidence update.
+The source fingerprint covers the code, package metadata and this guide.
+It excludes the acceptance record itself.
+
+The read checks cover one company. They don't establish dashboard parity,
+access to every endpoint, write support or compatibility with other companies.
+
+## Pre-release read validation, December 13, 2026
 
 The follow-up to `a20e25b` keeps the package at 4.0.0 for development.
 Publishing requires an unused version and a new, authorized read-only
@@ -44,7 +55,7 @@ the evidence update, not a published artifact. The runtime refactor results
 below describe the earlier build; do not treat its timings as a new
 performance comparison.
 
-## Unreleased runtime refactor, December 13, 2026
+## Pre-release runtime refactor, December 13, 2026
 
 The working tree retains the 4.0.0 package version and the `readonly-v1`
 support boundary. This is a local evaluation on macOS arm64. No tenant

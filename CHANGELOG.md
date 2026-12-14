@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-13
+
+See the [upgrade guide](docs/MIGRATION-v3.md#upgrading-from-40-to-41) for handling incomplete totals and large IDs.
+
 ### Fixed
 - Refuse inconsistent list pages or exhausted page budgets instead of calculating or caching a partial result. Missing or malformed invoice, payment and estimate amounts now produce an error instead of a guessed value.
 - Reject changes in page size and repeated campaign calls. Distinguish calls on the same job and preserve large integer IDs when comparing records and grouping campaign activity.

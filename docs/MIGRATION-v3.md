@@ -1,6 +1,8 @@
 # ServiceTitan MCP upgrade guide
 
-## Unreleased read validation
+## Upgrading from 4.0 to 4.1
+
+Pin `@rowvyn/servicetitan-mcp@4.1.0` in your launcher. Keep your existing tool profile and credentials, reconnect, then run `st_readiness_check`. The `readonly-v1` support policy is unchanged.
 
 Analytics that receive contradictory list metadata, overlapping entity IDs, an exhausted page budget or an unusable monetary amount now return a tool error instead of an unverified total. Do not substitute zero for that error. Retry with a smaller date range when the page limit is reached. Ordinary source outages can still produce partial results with `_warnings`; check those before using a metric. Membership service revenue now follows the same invoice calendar days as the daily snapshot.
 
@@ -10,7 +12,7 @@ On paginated reads with `includeTotal: true`, integer `id` and `*Id` fields outs
 
 ## Upgrading from 3.x to 4
 
-Update the version pin in your MCP launcher to `@rowvyn/servicetitan-mcp@4.0.0`, keeping your credentials and tool profile. Reconnect and run `st_readiness_check` for that company before resuming saved workflows.
+Update the version pin in your MCP launcher to `@rowvyn/servicetitan-mcp@4.1.0`, keeping your credentials and tool profile. Reconnect and run `st_readiness_check` for that company before resuming saved workflows.
 
 - **Technician scorecards:** `jobsCompleted` and `jobsPerDay` now return `null` on technician rows and team averages because the selected reports don't measure completed-job counts. Use `convertedJobs` for conversion volume and `convertedJobsPerWeekday` for conversion pace. When Report 168 is available, the tool ranks by completed revenue before applying the limit.
 - **Daily snapshots:** `calls.total`, `calls.booked`, and `calls.missed` can be `null` when call data is unavailable. `calls.booked` counts call records marked booked across all directions. Use `calls.inbound.creditedJobs` and `calls.inbound.bookingRate` for verified inbound booking metrics; keep unknown values separate from zero.
