@@ -12,7 +12,7 @@
     "independentCompanyCertification": false,
     "dashboardParity": false
   },
-  "sourceFingerprint": "c1a9169f37698505ae0329b71023d3234e38a68335865de5d33adedfbcf79f09",
+  "sourceFingerprint": "61710d32a38ef4d7bf036f01c1a87679c65864e97eaa6886f2fdad74207e6030",
   "gates": {
     "maintenance": {
       "status": "passed",
@@ -27,7 +27,7 @@
     },
     "analytics": {
       "status": "passed",
-      "boundary": "Tested complete and contradictory list pages, retry after an inconsistent invoice count, monetary validation, cache isolation, local day boundaries and report fixtures. No live metric reconciliation.",
+      "boundary": "Tested complete and contradictory list pages, page-size drift and retry, canonical call identity, exact int64 list IDs, monetary validation, cache isolation, local day boundaries and report fixtures. No live metric reconciliation.",
       "summary": "VALIDATION-v3.md"
     },
     "interface": {
@@ -43,21 +43,21 @@
       ],
       "platform": "darwin-arm64",
       "testFiles": 55,
-      "testsPerRuntime": 750,
+      "testsPerRuntime": 766,
       "wireTestsPerRuntime": 29,
       "packagingTestsPerRuntime": 2,
       "summary": "VALIDATION-v3.md",
       "packagingPassedPerRuntime": 2,
       "packagingSkippedPerRuntime": 0,
-      "boundary": "Clean installs, pinned contracts, types, lint, coverage, wire, discovery and packaging passed locally on macOS arm64. Docker context was tested without building an image. Remote CI was not run.",
-      "sourceFingerprint": "c1a9169f37698505ae0329b71023d3234e38a68335865de5d33adedfbcf79f09"
+      "boundary": "Clean installs, pinned contracts, types, lint, coverage, wire, discovery and packaging passed locally on macOS arm64. Docker context was tested without building an image. GitHub CI is tracked separately.",
+      "sourceFingerprint": "61710d32a38ef4d7bf036f01c1a87679c65864e97eaa6886f2fdad74207e6030"
     },
     "packageSmoke": {
       "status": "passed",
       "summary": "VALIDATION-v3.md",
       "boundary": "Fresh local package installs with consumer-resolved dependencies passed imports, strict TypeScript with Node ambient types, CLI stdio and five profiles. Extracted packages matched across npm 10 and 11. Recorded archive hashes precede the validation document and acceptance record updates. The primary archive hash is for Node 24.",
-      "javascriptBuildSha256": "e20ccfff32fd2e8169090c1dcd7ab637cb705507e3d7081509b9a675b743dfda",
-      "typescriptDeclarationsSha256": "66ecc0f0b305bbd8c30a9ce65ddedac9d3aa9ff88e846ffe6555c57fde580b9d",
+      "javascriptBuildSha256": "7f6797165667628700e94a3f9b5b228e37337a2c566d4a309c780d9133fdd863",
+      "typescriptDeclarationsSha256": "5e88b0c9c56a3ae81b998a4cdc0a67c43cce5868a27815c207a51db5ae4a0461",
       "runtimes": [
         "22.23.5",
         "24.22.3"
@@ -65,14 +65,14 @@
       "profilesPerRuntime": 5,
       "upstreamCalls": 0,
       "digestAlgorithm": "SHA256 of sorted build-relative paths + NUL + exact bytes + NUL, calculated separately for JavaScript and declarations",
-      "testedArchiveSha256": "fb34af8e73d9c8897b6b61f1b2ef78c1645359573c8409606eceb2a9fac4eb68",
+      "testedArchiveSha256": "bf8325f8b552a8bd04cd9c2367ba0fdce35a8cbf88f4b7feeee7b4a81de4cc6a",
       "archiveFiles": 180,
-      "sourceFingerprint": "c1a9169f37698505ae0329b71023d3234e38a68335865de5d33adedfbcf79f09",
+      "sourceFingerprint": "61710d32a38ef4d7bf036f01c1a87679c65864e97eaa6886f2fdad74207e6030",
       "testedArchiveSha256ByNode": {
-        "v22.23.5": "7985373527960cd939b6a55f40ae2027dd8042341f9f97305d6dc650501a4ab9",
-        "v24.22.3": "fb34af8e73d9c8897b6b61f1b2ef78c1645359573c8409606eceb2a9fac4eb68"
+        "v22.23.5": "13bf1d16253a9d2b8f8835300b709d018271143a550da6062d8f90b1ea761a8a",
+        "v24.22.3": "bf8325f8b552a8bd04cd9c2367ba0fdce35a8cbf88f4b7feeee7b4a81de4cc6a"
       },
-      "testedArchiveSourceFingerprint": "771c73788145093d84fb4044ee55a8cf2590bb96f48a48019bc18b0f219abf4c"
+      "testedArchiveSourceFingerprint": "682689c95ecb493708e5bf0c3e7221f567d070996f239027d990b0d90d070df5"
     },
     "liveProduction": {
       "status": "pending",
@@ -155,7 +155,7 @@
         "loadScenariosPerRuntime": 10,
         "faultScenariosPerRuntime": 9,
         "upstream": "controlled adapter only",
-        "sourceFingerprint": "771c73788145093d84fb4044ee55a8cf2590bb96f48a48019bc18b0f219abf4c"
+        "sourceFingerprint": "682689c95ecb493708e5bf0c3e7221f567d070996f239027d990b0d90d070df5"
       },
       "runtimeRefactor": {
         "date": "2026-12-13",
@@ -182,9 +182,9 @@
           "24.22.3"
         ],
         "baseCommit": "a20e25bf8c1ae98c8aec635161ab6fb3db5a146f",
-        "previousSourceFingerprint": "b2d413015aaa351e31f0dc16d4109d49391a7193c96d273572fa8ad9344075a4",
-        "measuredSourceFingerprint": "771c73788145093d84fb4044ee55a8cf2590bb96f48a48019bc18b0f219abf4c",
-        "javascriptBuildSha256": "e20ccfff32fd2e8169090c1dcd7ab637cb705507e3d7081509b9a675b743dfda",
+        "previousSourceFingerprint": "c1a9169f37698505ae0329b71023d3234e38a68335865de5d33adedfbcf79f09",
+        "measuredSourceFingerprint": "682689c95ecb493708e5bf0c3e7221f567d070996f239027d990b0d90d070df5",
+        "javascriptBuildSha256": "7f6797165667628700e94a3f9b5b228e37337a2c566d4a309c780d9133fdd863",
         "steadyScenariosPerRuntime": 24,
         "samplesPerScenario": 32,
         "soakSecondsPerBuild": 3,

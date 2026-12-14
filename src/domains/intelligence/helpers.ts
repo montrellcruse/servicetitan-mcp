@@ -100,6 +100,17 @@ export function toNumber(value: unknown): number {
   return parseNumberish(value);
 }
 
+// Match 7 and "7" without folding adjacent int64 identifiers together.
+export function listId(value: unknown): number | string | null {
+  if (typeof value === "string" && /^[1-9]\d*$/.test(value)) {
+    const n = Number(value);
+    return Number.isSafeInteger(n) ? n : value;
+  }
+  if (typeof value !== "number" || value <= 0) return null;
+  if (!Number.isSafeInteger(value)) throw new Error("Unsafe numeric list ID");
+  return value;
+}
+
 export function toText(value: unknown): string | null {
   if (typeof value === "string") {
     const trimmed = value.trim();

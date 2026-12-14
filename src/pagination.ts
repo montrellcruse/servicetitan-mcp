@@ -32,8 +32,10 @@ export async function readPages<T>(
   const query = buildParams(filters);
   const data: T[] = [];
   // A call's outer ID may be a job ID shared by multiple lead calls.
-  // Only ordinary entity feeds can use the outer ID to detect page overlap.
+  // Call consumers check the canonical call identity instead.
   const ids = path.endsWith("/calls") ? undefined : new Set<string>();
+  let pageSize: number | undefined;
+  let firstPageRows = 0;
   let totalCount: number | undefined;
   for (let page = 1; page <= maxPages; page++) {
     throwIfAborted(signal);
@@ -74,9 +76,25 @@ export async function readPages<T>(
     if (totalCount !== undefined && (hasMore ? count >= totalCount : count !== totalCount)) {
       throw new PaginationIntegrityError(path, `row count ${count} and hasMore=${hasMore} disagree with totalCount ${totalCount}`);
     }
+    // A stable server cap is fine. Changing the stride can silently skip
+    // rows. When both metadata fields are absent, use the first page as
+    // the only available size check; only the final page can be shorter.
+    if (page === 1) {
+      pageSize = size;
+      firstPageRows = items.length;
+    }
+    const stride = pageSize ?? (totalCount === undefined ? firstPageRows : undefined);
+    if (size !== pageSize || (stride !== undefined && (hasMore ? items.length !== stride : items.length > stride))) {
+      throw new PaginationIntegrityError(path, "inconsistent page size or short nonfinal page");
+    }
     for (const item of items) {
       if (!isRecord(item)) throw new PaginationIntegrityError(path, "invalid record");
       if (ids && (typeof item.id === "number" || typeof item.id === "string")) {
+        // A custom adapter may already have rounded an int64. Its original
+        // identity cannot be inferred from the resulting JS number.
+        if (typeof item.id === "number" && Math.abs(item.id) > Number.MAX_SAFE_INTEGER) {
+          throw new PaginationIntegrityError(path, "unsafe numeric ID; supply the exact ID as a string");
+        }
         const id = String(item.id);
         if (ids.has(id)) throw new PaginationIntegrityError(path, "repeated record ID");
         ids.add(id);

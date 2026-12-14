@@ -7,12 +7,14 @@ import {
   fetchAllPages,
   fetchWithWarning,
   firstValue,
+  listId,
   round,
   safeDivide,
   toDateRange,
   toNumber,
   toText,
 } from "./helpers.js";
+import { claimCallId } from "./call-activity.js";
 import { sumReport175TotalRevenue } from "./revenue.js";
 import { executeReport, type ReportExecution } from "./report-executor.js";
 
@@ -49,26 +51,18 @@ interface LeadGenerationByBusinessUnit {
 const PER_CAMPAIGN_REVENUE_WARNING =
   "Per-campaign revenue unavailable (ServiceTitan invoices API does not support campaign-level filtering). Total period revenue shown in totals only.";
 
-function campaignId(campaign: GenericRecord): number {
-  return toNumber(firstValue(campaign, ["id", "campaignId"]));
-}
+type CampaignId = number | string;
 
-function campaignName(campaign: GenericRecord, id: number): string {
+function campaignName(campaign: GenericRecord, id: CampaignId): string {
   return toText(firstValue(campaign, ["name", "campaignName"])) ?? `Campaign ${id}`;
 }
 
-// Revenue now comes from Report 175, not invoice pagination
-
-function recordCampaignId(source: GenericRecord): number {
-  return Math.round(toNumber(firstValue(source, ["campaignId", "campaign.id", "leadCall.campaign.id"])));
-}
-
-function countByCampaign(records: GenericRecord[]): Map<number, number> {
-  const result = new Map<number, number>();
+function countByCampaign(records: GenericRecord[]): Map<CampaignId, number> {
+  const result = new Map<CampaignId, number>();
 
   for (const record of records) {
-    const id = recordCampaignId(record);
-    if (id <= 0) {
+    const id = listId(firstValue(record, ["campaignId", "campaign.id", "leadCall.campaign.id"]));
+    if (id === null) {
       continue;
     }
 
@@ -142,6 +136,9 @@ export function registerIntelligenceCampaignPerformanceTool(
     handler: async (params) => {
       try {
         const input = campaignPerformanceSchema.parse(params);
+        if (input.campaignId !== undefined && !Number.isSafeInteger(input.campaignId)) {
+          throw new Error("Unsafe numeric campaign ID; omit campaignId to list campaigns");
+        }
         const { startIso, endIso } = toDateRange(input.startDate, input.endDate, registry.timezone);
         const warnings: string[] = [];
 
@@ -202,19 +199,23 @@ export function registerIntelligenceCampaignPerformanceTool(
             ),
           ]);
 
-        let campaigns =
+        const campaigns =
           fetchedCampaigns.length > 0
             ? fetchedCampaigns
             : input.campaignId === undefined
               ? []
               : [{ id: input.campaignId, name: `Campaign ${input.campaignId}` }];
 
+        // Validate before attribution, including calls without a campaign.
+        // A warning with an empty fallback would misreport the ratio as zero.
+        const seen = new Set<string>();
+        for (const call of calls) claimCallId(call, seen);
         const callsByCampaignId = countByCampaign(calls);
         const bookingsByCampaignId = countByCampaign(bookings);
         const leadGeneration = parseLeadGenerationReport(leadGenerationReport);
 
         const campaignRows: Array<{
-          id: number;
+          id: CampaignId;
           name: string;
           calls: number;
           bookings: number;
@@ -224,8 +225,8 @@ export function registerIntelligenceCampaignPerformanceTool(
         }> = [];
 
         for (const campaign of campaigns) {
-          const id = campaignId(campaign);
-          if (id <= 0) {
+          const id = listId(firstValue(campaign, ["id", "campaignId"]));
+          if (id === null) {
             continue;
           }
 

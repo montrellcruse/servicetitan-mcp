@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ServiceTitanClient, ServiceTitanApiError, retryAfterMilliseconds } from "../src/client.js";
 import { loadConfig } from "../src/config.js";
+import { readPages } from "../src/pagination.js";
 import { withRequestContext } from "../src/request-context.js";
 
 const config = () => loadConfig({ ST_CLIENT_ID: "test-client", ST_CLIENT_SECRET: "test-client-secret", ST_APP_KEY: "test-app-key", ST_TENANT_ID: "42" });
@@ -39,6 +40,32 @@ function serializedError(error: unknown): Record<string, unknown> {
   expect(error).toBeInstanceOf(ServiceTitanApiError);
   return JSON.parse(JSON.stringify((error as ServiceTitanApiError).toJSON()));
 }
+
+describe("paginated JSON identities", () => {
+  it("preserves adjacent int64 IDs without changing safe IDs or amounts", async () => {
+    const client = new ServiceTitanClient(config(), {
+      authAdapter: tokenAdapter,
+      adapter: async request => response(request,
+        '{"hasMore":false,"data":[{"id":9007199254740992,"total":100},{"id":9007199254740993,"total":200},{"id":9007199254740991,"total":0}]}'),
+    });
+    const { data } = await readPages(client, "/tenant/{tenant}/invoices", {}, 1);
+    expect(data).toEqual([
+      { id: "9007199254740992", total: 100 },
+      { id: "9007199254740993", total: 200 },
+      { id: Number.MAX_SAFE_INTEGER, total: 0 },
+    ]);
+  });
+
+  it("still detects the same int64 sent as a number and a string across pages", async () => {
+    const client = new ServiceTitanClient(config(), {
+      authAdapter: tokenAdapter,
+      adapter: async request => response(request, request.params.page === 1
+        ? '{"hasMore":true,"data":[{"id":9223372036854775807}]}'
+        : '{"hasMore":false,"data":[{"id":"9223372036854775807"}]}'),
+    });
+    await expect(readPages(client, "/tenant/{tenant}/invoices", {}, 2)).rejects.toThrow(/repeated record ID/);
+  });
+});
 
 describe("sent mutation flags", () => {
   it.each(mutationTargets.flatMap(target => failureKinds.map(kind => ({ ...target, kind }))))("$method $kind cannot be presented as safely retryable", async target => {

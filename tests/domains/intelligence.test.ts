@@ -1417,6 +1417,16 @@ describe("intelligence domain", () => {
     );
   });
 
+  it("retains the exact IDs of adjacent stale estimates above the safe integer range", async () => {
+    const { handlers, getMock } = createContext();
+    const ids = ["9007199254740992", "9007199254740993"];
+    getMock.mockResolvedValue({
+      data: ids.map(id => ({ id, status: "Open", total: 100, createdOn: "2026-01-01" })), hasMore: false,
+    });
+    const result = await getHandler(handlers, "intel_estimate_pipeline")({ endDate: "2026-03-01" });
+    expect(payloadFrom(result).staleEstimates).toMatchObject(ids.map(id => ({ id })));
+  });
+
   it("intel_estimate_pipeline returns warning and zeroed funnel on failure", async () => {
     const { handlers, getMock, postMock } = createContext();
     const handler = getHandler(handlers, "intel_estimate_pipeline");
@@ -1581,6 +1591,64 @@ describe("intelligence domain", () => {
     ]);
   });
 
+  it("rejects repeated lead calls but counts distinct calls for the same job on retry", async () => {
+    const { handlers, getMock, postMock } = createContext();
+    const handler = getHandler(handlers, "intel_campaign_performance");
+    const input = { startDate: "2026-12-12", endDate: "2026-12-13" };
+    let secondId = "701";
+    getMock.mockImplementation(async (path: string, { page }) => {
+      if (path.endsWith("/campaigns")) return { data: [{ id: 1 }], hasMore: false };
+      if (path.endsWith("/bookings")) return { data: [{ campaignId: 1 }], hasMore: false };
+      if (path.endsWith("/calls")) return {
+        page, totalCount: 2, hasMore: page === 1,
+        data: [{ id: 9, jobNumber: "JOB", leadCall: { id: page === 1 ? 701 : secondId, campaign: { id: 1 } } }],
+      };
+      throw new Error("Unexpected path");
+    });
+    postMock.mockResolvedValue(EMPTY_REPORT);
+    const repeated = await handler(input);
+    expect(repeated.isError).toBe(true);
+    expect(repeated.content[0].text).toMatch(/repeated call IDs/);
+    secondId = "702";
+    const result = payloadFrom(await handler(input));
+    expect(result.totals).toMatchObject({ calls: 2, bookings: 1, bookingsPerCallRatio: 0.5 });
+    expect(result.campaigns[0].calls).toBe(2);
+  });
+
+  it.each([
+    [{ id: 10 }, { leadCall: { id: "10" } }],
+    [{ id: 10, jobNumber: "JOB", leadCall: {} }],
+    [{ id: 10, jobNumber: "JOB" }],
+  ])("does not attribute ambiguous calls to a campaign: %j", async (...rows) => {
+    const { handlers, getMock, postMock } = createContext();
+    getMock.mockImplementation(async (path: string) => ({
+      data: path.endsWith("/calls") ? rows : [], hasMore: false,
+    }));
+    postMock.mockResolvedValue(EMPTY_REPORT);
+    const result = await getHandler(handlers, "intel_campaign_performance")({ startDate: "2026-12-12", endDate: "2026-12-13" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/call ID/);
+  });
+
+  it("keeps adjacent int64 campaign IDs separate when assigning calls and bookings", async () => {
+    const { handlers, getMock, postMock } = createContext();
+    const first = "9007199254740992";
+    const second = "9007199254740993";
+    getMock.mockImplementation(async (path: string) => {
+      const data = path.endsWith("/campaigns") ? [{ id: first }, { id: second }]
+        : path.endsWith("/calls") ? [{ leadCall: { id: 1, campaign: { id: first } } }]
+        : [{ id: 7, campaignId: second }];
+      return { data, hasMore: false };
+    });
+    postMock.mockResolvedValue(EMPTY_REPORT);
+    const handler = getHandler(handlers, "intel_campaign_performance");
+    const input = { startDate: "2026-12-12", endDate: "2026-12-13" };
+    const result = payloadFrom(await handler(input));
+    expect(result.totals).toMatchObject({ calls: 1, bookings: 1, unattributedCalls: 0, unattributedBookings: 0 });
+    expect(result.campaigns).toMatchObject([{ id: first, calls: 1, bookings: 0 }, { id: second, calls: 0, bookings: 1 }]);
+    expect((await handler({ ...input, campaignId: Number(second) })).isError).toBe(true);
+  });
+
   it("intel_campaign_performance sorts by activity and keeps revenue in totals only", async () => {
     const { handlers, getMock, postMock } = createContext();
     const handler = getHandler(handlers, "intel_campaign_performance");
@@ -1602,14 +1670,14 @@ describe("intelligence domain", () => {
         // v3 calls nest campaign inside leadCall (matches real ST API structure)
         return {
           data: [
-            { id: 101, leadCall: { campaign: { id: 2, name: "Google Ads" } } },
-            { id: 102, leadCall: { campaign: { id: 2, name: "Google Ads" } } },
-            { id: 103, leadCall: { campaign: { id: 2, name: "Google Ads" } } },
-            { id: 104, leadCall: { campaign: { id: 2, name: "Google Ads" } } },
-            { id: 105, leadCall: { campaign: { id: 2, name: "Google Ads" } } },
-            { id: 106, leadCall: { campaign: { id: 1, name: "Existing Client" } } },
-            { id: 107, leadCall: { campaign: { id: 3, name: "Yelp" } } },
-            { id: 108, leadCall: { campaign: { id: 3, name: "Yelp" } } },
+            { id: 0, leadCall: { id: 101, campaign: { id: 2, name: "Google Ads" } } },
+            { id: 0, leadCall: { id: 102, campaign: { id: 2, name: "Google Ads" } } },
+            { id: 0, leadCall: { id: 103, campaign: { id: 2, name: "Google Ads" } } },
+            { id: 0, leadCall: { id: 104, campaign: { id: 2, name: "Google Ads" } } },
+            { id: 0, leadCall: { id: 105, campaign: { id: 2, name: "Google Ads" } } },
+            { id: 0, leadCall: { id: 106, campaign: { id: 1, name: "Existing Client" } } },
+            { id: 0, leadCall: { id: 107, campaign: { id: 3, name: "Yelp" } } },
+            { id: 0, leadCall: { id: 108, campaign: { id: 3, name: "Yelp" } } },
           ],
           hasMore: false,
           page: 1,
@@ -1794,8 +1862,8 @@ describe("intelligence domain", () => {
       if (path === "/v3/tenant/{tenant}/calls") {
         return {
           data: [
-            { id: 201, leadCall: { campaign: { id: 1, name: "Google Ads" } } },
-            { id: 202, leadCall: { campaign: { id: 1, name: "Google Ads" } } },
+            { id: 0, leadCall: { id: 201, campaign: { id: 1, name: "Google Ads" } } },
+            { id: 0, leadCall: { id: 202, campaign: { id: 1, name: "Google Ads" } } },
           ],
           hasMore: false,
           page: 1,
@@ -1854,7 +1922,7 @@ describe("intelligence domain", () => {
 
       if (path === "/v3/tenant/{tenant}/calls") {
         return {
-          data: [{ id: 301, leadCall: { campaign: { id: 1, name: "Google Ads" } } }],
+          data: [{ id: 0, leadCall: { id: 301, campaign: { id: 1, name: "Google Ads" } } }],
           hasMore: false,
           page: 1,
         };
@@ -2236,6 +2304,29 @@ describe("intelligence domain", () => {
     expect(payload._warnings).toEqual([
       "Call data unavailable: calls down",
     ]);
+  });
+
+  it("refuses a skipped invoice when page size changes and caches only the corrected total", async () => {
+    const { handlers, getMock, postMock } = createContext();
+    const snapshot = getHandler(handlers, "intel_daily_snapshot");
+    const input = { date: "2026-12-12" };
+    const rows = [{ id: 1, total: 100 }, { id: 2, total: 200 }, { id: 3, total: 300 }];
+    let reads = 0;
+    getMock.mockImplementation(async (path: string, { page }) => {
+      if (!path.endsWith("/invoices")) return { data: [], hasMore: false };
+      const pageSize = ++reads === 2 ? 2 : 1;
+      return {
+        page, pageSize, totalCount: null, hasMore: page * pageSize < rows.length,
+        data: rows.slice((page - 1) * pageSize, page * pageSize),
+      };
+    });
+    postMock.mockResolvedValue(EMPTY_REPORT);
+    const skipped = await snapshot(input);
+    expect(skipped.isError).toBe(true);
+    expect(skipped.content[0].text).toMatch(/page size/);
+    expect(payloadFrom(await snapshot(input)).revenue.invoiced).toBe(600);
+    expect(payloadFrom(await snapshot(input)).revenue.invoiced).toBe(600);
+    expect(reads).toBe(5);
   });
 
   it("does not report or cache incomplete invoice revenue as a partial sum or a false zero", async () => {

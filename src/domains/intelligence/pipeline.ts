@@ -11,6 +11,7 @@ import {
   fetchAllPages,
   fetchWithWarning,
   firstValue,
+  listId,
   normalizeStatus,
   round,
   safeDivide,
@@ -185,7 +186,7 @@ export function registerIntelligenceEstimatePipelineTool(
         };
 
         const staleEstimates: Array<{
-          id: number;
+          id: number | string;
           customer: string;
           value: number;
           daysOld: number;
@@ -230,7 +231,7 @@ export function registerIntelligenceEstimatePipelineTool(
 
           if (daysOld > 30) {
             staleEstimates.push({
-              id: toNumber(firstValue(estimate, ["id", "estimateId"])),
+              id: listId(firstValue(estimate, ["id", "estimateId"])) ?? 0,
               customer: estimateCustomerName(estimate),
               value: round(value, 2),
               daysOld,
