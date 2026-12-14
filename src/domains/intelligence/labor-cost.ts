@@ -1,19 +1,18 @@
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { toolError, toolResult } from "../../utils.js";
 import {
   fetchWithWarning,
   round,
   safeDivide,
-  sumBy,
   toDateRange,
   toNumber,
   toText,
 } from "./helpers.js";
-import { resolveBusinessUnitId, resolveTechnicianId } from "./resolvers.js";
-import { executeReport } from "./report-executor.js";
+import { businessUnitFilter, technicianFilter } from "./resolvers.js";
+import { executeReport, type ReportRow } from "./report-executor.js";
 
 const laborCostSchema = z.object({
   startDate: z.string().describe("Start date (YYYY-MM-DD)"),
@@ -24,67 +23,112 @@ const laborCostSchema = z.object({
   technicianName: z.string().optional().describe("Filter by technician name (resolved via cache, e.g. 'John'). Alternative to technicianId."),
 });
 
-interface ActivityAccumulator {
-  activity: string;
+// Report 166 supplies hours by employee. It has no activity or business-unit
+// dimension, so each summary has exactly one explicitly labelled breakdown.
+const UNAVAILABLE_UNIT = "Unavailable from Report 166";
+
+function emptyTotals() {
+  return { regularHours: 0, overtimeHours: 0, doubleOvertimeHours: 0, grossPay: 0 };
+}
+
+type LaborTotals = ReturnType<typeof emptyTotals>;
+
+interface Employee extends LaborTotals {
+  name: string;
   entries: number;
-  hours: number;
-  grossPay: number;
+  reportedHours: number;
 }
 
-interface EmployeeAccumulator {
-  name: string;
-  businessUnits: Set<string>;
-  regularHours: number;
-  overtimeHours: number;
-  doubleOvertimeHours: number;
-  grossPay: number;
-  activities: Map<string, ActivityAccumulator>;
+function add(totals: LaborTotals, regular: number, overtime: number, double: number, pay: number): void {
+  totals.regularHours += regular;
+  totals.overtimeHours += overtime;
+  totals.doubleOvertimeHours += double;
+  totals.grossPay += pay;
 }
 
-interface BusinessUnitAccumulator {
-  name: string;
-  employees: Set<string>;
-  regularHours: number;
-  overtimeHours: number;
-  doubleOvertimeHours: number;
-  grossPay: number;
+function summarize(totals: LaborTotals, costAvailable: boolean) {
+  const hours = totals.regularHours + totals.overtimeHours + totals.doubleOvertimeHours;
+  return {
+    totalHours: round(hours),
+    regularHours: round(totals.regularHours),
+    overtimeHours: round(totals.overtimeHours),
+    doubleOvertimeHours: round(totals.doubleOvertimeHours),
+    grossPay: costAvailable ? round(totals.grossPay) : null,
+    avgHourlyRate: costAvailable ? round(safeDivide(totals.grossPay, hours)) : null,
+  };
 }
 
-interface ActivityBreakdown {
-  activity: string;
-  entries: number;
-  hours: number;
-  grossPay: number;
-  avgHourlyRate: number;
+function summarizeEmployee(employee: Employee, costAvailable: boolean) {
+  return {
+    name: employee.name,
+    businessUnits: [UNAVAILABLE_UNIT],
+    ...summarize(employee, costAvailable),
+    activityBreakdown: [{
+      activity: "Reported hours",
+      entries: employee.entries,
+      hours: round(employee.reportedHours),
+      grossPay: costAvailable ? round(employee.grossPay) : null,
+      avgHourlyRate: costAvailable ? round(safeDivide(employee.grossPay, employee.reportedHours)) : null,
+    }],
+  };
 }
 
-interface EmployeeLaborSummary {
-  name: string;
-  businessUnits: string[];
-  totalHours: number;
-  regularHours: number;
-  overtimeHours: number;
-  doubleOvertimeHours: number;
-  grossPay: number;
-  avgHourlyRate: number;
-  activityBreakdown: ActivityBreakdown[];
-}
+function summarizeLabor(rows: readonly ReportRow[], costAvailable: boolean) {
+  const byName = new Map<string, Employee>();
+  const unit = emptyTotals();
+  const reportedNames = new Set<string>();
+  for (const row of rows) {
+    const name = toText(row.EmployeeName) ?? "Unknown Employee";
+    const key = name.toLowerCase();
+    let employee = byName.get(key);
+    if (!employee) {
+      employee = { name, entries: 0, reportedHours: 0, ...emptyTotals() };
+      byName.set(key, employee);
+    }
+    const regular = toNumber(row.RegularHours);
+    const overtime = toNumber(row.OvertimeHours);
+    const double = toNumber(row.DoubleOvertimeHours);
+    const pay = costAvailable ? toNumber(row.GrossPay) : 0;
+    employee.entries++;
+    employee.reportedHours += regular + overtime + double;
+    add(employee, regular, overtime, double, pay);
+    add(unit, regular, overtime, double, pay);
+    reportedNames.add(name);
+  }
 
-function normalizeKey(value: string): string {
-  return value.trim().toLowerCase();
-}
+  const employees = Array.from(byName.values(), employee => summarizeEmployee(employee, costAvailable))
+    .filter(employee => employee.totalHours !== 0 || (employee.grossPay ?? 0) !== 0)
+    .sort((a, b) => (b.grossPay ?? 0) - (a.grossPay ?? 0) || b.totalHours - a.totalHours);
 
-function totalHours(regularHours: number, overtimeHours: number, doubleOvertimeHours: number): number {
-  return regularHours + overtimeHours + doubleOvertimeHours;
-}
+  // The unit counts distinct reported names and uses unrounded source rows.
+  // Period totals instead reconcile to the displayed, rounded employee rows.
+  const unitHours = unit.regularHours + unit.overtimeHours + unit.doubleOvertimeHours;
+  const byBusinessUnit = rows.length ? [{
+    name: UNAVAILABLE_UNIT,
+    employeeCount: reportedNames.size,
+    ...summarize(unit, costAvailable),
+    overtimePercent: round(safeDivide(unit.overtimeHours + unit.doubleOvertimeHours, unitHours) * 100, 1),
+  }] : [];
 
-function hasEmployeeActivity(employee: EmployeeLaborSummary): boolean {
-  return employee.totalHours !== 0 || employee.grossPay !== 0;
+  const totals = emptyTotals();
+  let hours = 0;
+  for (const employee of employees) {
+    add(totals, employee.regularHours, employee.overtimeHours, employee.doubleOvertimeHours, employee.grossPay ?? 0);
+    hours += employee.totalHours;
+  }
+  return {
+    employees, byBusinessUnit,
+    totalGrossPay: costAvailable ? round(totals.grossPay) : null,
+    totalHours: round(hours),
+    regularHours: round(totals.regularHours),
+    overtimeHours: round(totals.overtimeHours),
+    doubleOvertimeHours: round(totals.doubleOvertimeHours),
+  };
 }
 
 export function registerIntelligenceLaborCostTool(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
   registry.register({
     name: "intel_labor_cost",
@@ -101,23 +145,8 @@ export function registerIntelligenceLaborCostTool(
         toDateRange(input.startDate, input.endDate, registry.timezone);
         const warnings: string[] = [];
 
-        const buResolved = await resolveBusinessUnitId(client, input.businessUnitId, input.businessUnitName);
-        const effectiveBuId = buResolved.id;
-        if (input.businessUnitName && !effectiveBuId) {
-          warnings.push(`Business unit "${input.businessUnitName}" not found. Showing all business units.`);
-        }
-        if (buResolved.resolvedName) {
-          warnings.push(`Resolved "${input.businessUnitName}" → ${buResolved.resolvedName} (ID: ${effectiveBuId})`);
-        }
-
-        const techResolved = await resolveTechnicianId(client, input.technicianId, input.technicianName);
-        const effectiveTechId = techResolved.id;
-        if (input.technicianName && !effectiveTechId) {
-          warnings.push(`Technician "${input.technicianName}" not found. Showing all technicians.`);
-        }
-        if (techResolved.resolvedName) {
-          warnings.push(`Resolved "${input.technicianName}" → ${techResolved.resolvedName} (ID: ${effectiveTechId})`);
-        }
+        const effectiveBuId = await businessUnitFilter(client, input, warnings);
+        const effectiveTechId = await technicianFilter(client, input, warnings);
 
         const reportParams: Array<{ name: string; value: string }> = [
           { name: "From", value: input.startDate },
@@ -150,173 +179,14 @@ export function registerIntelligenceLaborCostTool(
         const grossPayWarning = reportResponse?.optionalFieldWarnings.get("GrossPay");
         if (grossPayWarning) warnings.push(grossPayWarning);
         const costAvailable = !grossPayWarning && (reportResponse?.fields.has("GrossPay") ?? false);
-        const employeeMap = new Map<string, EmployeeAccumulator>();
-        const businessUnitMap = new Map<string, BusinessUnitAccumulator>();
-
-        for (const row of rows) {
-          const employeeName = toText(row.EmployeeName) ?? "Unknown Employee";
-          const activityName = "Reported hours";
-          const businessUnitName = "Unavailable from Report 166";
-          const regularHours = toNumber(row.RegularHours);
-          const overtimeHours = toNumber(row.OvertimeHours);
-          const doubleOvertimeHours = toNumber(row.DoubleOvertimeHours);
-          const grossPay = costAvailable ? toNumber(row.GrossPay) : 0;
-          const hours = totalHours(regularHours, overtimeHours, doubleOvertimeHours);
-
-          const employeeKey = normalizeKey(employeeName);
-          const employee =
-            employeeMap.get(employeeKey) ??
-            {
-              name: employeeName,
-              businessUnits: new Set<string>(),
-              regularHours: 0,
-              overtimeHours: 0,
-              doubleOvertimeHours: 0,
-              grossPay: 0,
-              activities: new Map<string, ActivityAccumulator>(),
-            };
-
-          employee.businessUnits.add(businessUnitName);
-          employee.regularHours += regularHours;
-          employee.overtimeHours += overtimeHours;
-          employee.doubleOvertimeHours += doubleOvertimeHours;
-          employee.grossPay += grossPay;
-
-          const activityKey = normalizeKey(activityName);
-          const activity =
-            employee.activities.get(activityKey) ??
-            {
-              activity: activityName,
-              entries: 0,
-              hours: 0,
-              grossPay: 0,
-            };
-          activity.entries += 1;
-          activity.hours += hours;
-          activity.grossPay += grossPay;
-          employee.activities.set(activityKey, activity);
-
-          employeeMap.set(employeeKey, employee);
-
-          const businessUnitKey = normalizeKey(businessUnitName);
-          const businessUnit =
-            businessUnitMap.get(businessUnitKey) ??
-            {
-              name: businessUnitName,
-              employees: new Set<string>(),
-              regularHours: 0,
-              overtimeHours: 0,
-              doubleOvertimeHours: 0,
-              grossPay: 0,
-            };
-
-          businessUnit.employees.add(employeeName);
-          businessUnit.regularHours += regularHours;
-          businessUnit.overtimeHours += overtimeHours;
-          businessUnit.doubleOvertimeHours += doubleOvertimeHours;
-          businessUnit.grossPay += grossPay;
-          businessUnitMap.set(businessUnitKey, businessUnit);
-        }
-
-        const employees: EmployeeLaborSummary[] = Array.from(employeeMap.values())
-          .map((employee) => {
-            const employeeTotalHours = totalHours(
-              employee.regularHours,
-              employee.overtimeHours,
-              employee.doubleOvertimeHours,
-            );
-
-            return {
-              name: employee.name,
-              businessUnits: Array.from(employee.businessUnits).sort((a, b) =>
-                a.localeCompare(b),
-              ),
-              totalHours: round(employeeTotalHours, 2),
-              regularHours: round(employee.regularHours, 2),
-              overtimeHours: round(employee.overtimeHours, 2),
-              doubleOvertimeHours: round(employee.doubleOvertimeHours, 2),
-              grossPay: round(employee.grossPay, 2),
-              avgHourlyRate: round(safeDivide(employee.grossPay, employeeTotalHours), 2),
-              activityBreakdown: Array.from(employee.activities.values())
-                .map((activity) => ({
-                  activity: activity.activity,
-                  entries: activity.entries,
-                  hours: round(activity.hours, 2),
-                  grossPay: round(activity.grossPay, 2),
-                  avgHourlyRate: round(safeDivide(activity.grossPay, activity.hours), 2),
-                }))
-                .sort((a, b) => b.grossPay - a.grossPay || b.hours - a.hours),
-            };
-          })
-          .filter(hasEmployeeActivity)
-          .sort((a, b) => b.grossPay - a.grossPay || b.totalHours - a.totalHours);
-
-        const byBusinessUnit = Array.from(businessUnitMap.values())
-          .map((businessUnit) => {
-            const businessUnitTotalHours = totalHours(
-              businessUnit.regularHours,
-              businessUnit.overtimeHours,
-              businessUnit.doubleOvertimeHours,
-            );
-            const businessUnitOvertimeHours =
-              businessUnit.overtimeHours + businessUnit.doubleOvertimeHours;
-
-            return {
-              name: businessUnit.name,
-              employeeCount: businessUnit.employees.size,
-              totalHours: round(businessUnitTotalHours, 2),
-              regularHours: round(businessUnit.regularHours, 2),
-              overtimeHours: round(businessUnit.overtimeHours, 2),
-              doubleOvertimeHours: round(businessUnit.doubleOvertimeHours, 2),
-              grossPay: round(businessUnit.grossPay, 2),
-              avgHourlyRate: round(
-                safeDivide(businessUnit.grossPay, businessUnitTotalHours),
-                2,
-              ),
-              overtimePercent: round(
-                safeDivide(businessUnitOvertimeHours, businessUnitTotalHours) * 100,
-                1,
-              ),
-            };
-          })
-          .sort((a, b) => b.grossPay - a.grossPay || b.totalHours - a.totalHours);
-
-        const calculatedGrossPay = round(sumBy(employees, (employee) => employee.grossPay), 2);
-        const totalGrossPay = costAvailable ? calculatedGrossPay : null;
-        const totalHoursWorked = round(sumBy(employees, (employee) => employee.totalHours), 2);
-        const totalRegularHours = round(sumBy(employees, (employee) => employee.regularHours), 2);
-        const totalOvertimeHours = round(sumBy(employees, (employee) => employee.overtimeHours), 2);
-        const totalDoubleOvertimeHours = round(
-          sumBy(employees, (employee) => employee.doubleOvertimeHours),
-          2,
-        );
-        const presentedEmployees = employees.map((employee) => ({
-          ...employee,
-          grossPay: costAvailable ? employee.grossPay : null,
-          avgHourlyRate: costAvailable ? employee.avgHourlyRate : null,
-          activityBreakdown: employee.activityBreakdown.map((activity) => ({
-            ...activity,
-            grossPay: costAvailable ? activity.grossPay : null,
-            avgHourlyRate: costAvailable ? activity.avgHourlyRate : null,
-          })),
-        }));
-        const presentedBusinessUnits = byBusinessUnit.map((businessUnit) => ({
-          ...businessUnit,
-          grossPay: costAvailable ? businessUnit.grossPay : null,
-          avgHourlyRate: costAvailable ? businessUnit.avgHourlyRate : null,
-        }));
+        const {
+          totalGrossPay, totalHours, regularHours, overtimeHours, doubleOvertimeHours, employees, byBusinessUnit,
+        } = summarizeLabor(rows, costAvailable);
 
         const result: Record<string, unknown> = {
-          period: {
-            start: input.startDate,
-            end: input.endDate,
-          },
-          totalGrossPay,
-          totalHours: totalHoursWorked,
-          regularHours: totalRegularHours,
-          overtimeHours: totalOvertimeHours,
-          doubleOvertimeHours: totalDoubleOvertimeHours,
-          avgHourlyRate: costAvailable ? round(safeDivide(calculatedGrossPay, totalHoursWorked), 2) : null,
+          period: { start: input.startDate, end: input.endDate },
+          totalGrossPay, totalHours, regularHours, overtimeHours, doubleOvertimeHours,
+          avgHourlyRate: totalGrossPay === null ? null : round(safeDivide(totalGrossPay, totalHours)),
           costAvailability: {
             available: costAvailable,
             reason: costAvailable
@@ -324,11 +194,11 @@ export function registerIntelligenceLaborCostTool(
               : grossPayWarning ?? "ServiceTitan Report 166 provides hours but no gross-pay field; labor cost cannot be calculated from this source.",
           },
           overtimePercent: round(
-            safeDivide(totalOvertimeHours + totalDoubleOvertimeHours, totalHoursWorked) * 100,
+            safeDivide(overtimeHours + doubleOvertimeHours, totalHours) * 100,
             1,
           ),
-          employees: presentedEmployees,
-          byBusinessUnit: presentedBusinessUnits,
+          employees,
+          byBusinessUnit,
         };
 
         if (warnings.length > 0) {

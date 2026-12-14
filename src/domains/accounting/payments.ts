@@ -1,8 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import { buildParams, dateFilterParams, paginationParams, sortParam, toolError, toolResult } from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { buildParams, dateFilterParams, paginationParams, sortParam } from "../../utils.js";
 
 const scalarCustomFieldValueSchema = z.union([
   z.string(),
@@ -84,10 +84,6 @@ const paymentsListSchema = paginationParams(
   ),
 );
 
-const paymentIdSchema = z.object({
-  id: z.number().int().describe("Payment ID"),
-});
-
 const paymentUpdateSchema = z.object({
   id: z.number().int().describe("Payment ID"),
   payload: paymentUpdatePayloadSchema
@@ -117,155 +113,101 @@ const paymentStatusUpdateSchema = z.object({
 
 export function registerPaymentTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_payments_create",
     domain: "accounting",
     operation: "write",
     description: "Create a payment",
-    schema: paymentCreateSchema.shape,
-    handler: async (params) => {
-      const input = paymentCreateSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/payments", input.payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: paymentCreateSchema,
+    request: (input) => client.post("/tenant/{tenant}/payments", input.payload),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_payments_update_custom_fields",
     domain: "accounting",
     operation: "write",
     description: "Update payment custom fields",
     schema: updateCustomFieldsSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof updateCustomFieldsSchema>;
-
-      try {
-        const data = await client.patch(
-          "/tenant/{tenant}/payments/custom-fields",
-          input.customFields,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(
+      "/tenant/{tenant}/payments/custom-fields",
+      input.customFields,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_payments_custom_field_types_list",
     domain: "accounting",
     operation: "read",
     description: "List one requested page of payment custom-field definitions, with paging and total-count controls. Use this to resolve payment field metadata; use accounting_payments_list for customer payment transactions and their field values.",
     schema: customFieldTypesSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof customFieldTypesSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/payments/custom-fields",
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            sort: input.sort,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/payments/custom-fields",
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_payments_list",
     domain: "accounting",
     operation: "read",
     description: "List one requested page of customer payment transactions using payment or applied-invoice identifiers, customer, business-unit, batch, status, date, and total-amount filters. Use accounting_payment_types_list for payment-method definitions; use accounting_ap_payments_list for vendor disbursements.",
     schema: paymentsListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof paymentsListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/payments",
-          buildParams({
-            ids: input.ids,
-            appliedToInvoiceIds: input.appliedToInvoiceIds,
-            appliedToReferenceNumber: input.appliedToReferenceNumber,
-            statuses: input.statuses,
-            paidOnAfter: input.paidOnAfter,
-            paidOnBefore: input.paidOnBefore,
-            businessUnitIds: input.businessUnitIds,
-            batchNumber: input.batchNumber,
-            batchId: input.batchId,
-            transactionType: input.transactionType,
-            customerId: input.customerId,
-            totalGreater: input.totalGreater,
-            totalLess: input.totalLess,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            "customField.Fields": input.customFieldFields,
-            "customField.Operator": input.customFieldOperator,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            sort: input.sort,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/payments",
+      buildParams({
+        ids: input.ids,
+        appliedToInvoiceIds: input.appliedToInvoiceIds,
+        appliedToReferenceNumber: input.appliedToReferenceNumber,
+        statuses: input.statuses,
+        paidOnAfter: input.paidOnAfter,
+        paidOnBefore: input.paidOnBefore,
+        businessUnitIds: input.businessUnitIds,
+        batchNumber: input.batchNumber,
+        batchId: input.batchId,
+        transactionType: input.transactionType,
+        customerId: input.customerId,
+        totalGreater: input.totalGreater,
+        totalLess: input.totalLess,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        "customField.Fields": input.customFieldFields,
+        "customField.Operator": input.customFieldOperator,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_payments_update_status",
     domain: "accounting",
     operation: "write",
     description: "Update payment statuses",
-    schema: paymentStatusUpdateSchema.shape,
-    handler: async (params) => {
-      const input = paymentStatusUpdateSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/payments/status", input.payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: paymentStatusUpdateSchema,
+    request: (input) => client.post("/tenant/{tenant}/payments/status", input.payload),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_payments_update",
     domain: "accounting",
     operation: "write",
     description: "Patch a payment",
     schema: paymentUpdateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof paymentUpdateSchema>;
-
-      try {
-        const data = await client.patch(`/tenant/{tenant}/payments/${input.id}`, input.payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(`/tenant/{tenant}/payments/${input.id}`, input.payload),
   });
 }

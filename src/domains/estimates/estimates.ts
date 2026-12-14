@@ -1,20 +1,15 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
-import {
-  estimateItemRequestSchema,
-  normalizeEstimateItemRequest,
-} from "./item-request.js";
+import { estimateItemRequestSchema, normalizeEstimateItemRequest } from "./item-request.js";
 
 const estimateItemSchema = estimateItemRequestSchema;
 
@@ -155,196 +150,123 @@ const estimateExportSchema = z.object({
     .describe("Include recent changes (may include duplicates)"),
 });
 
-export function registerEstimateTools(client: ServiceTitanClient, registry: ToolRegistry) {
-  registry.register({
+export function registerEstimateTools(client: ServiceTitanClient, registry: ToolRegistrar) {
+  registerApiTool(registry, {
     name: "estimates_get",
     domain: "estimates",
     operation: "read",
     description: "Retrieve a single estimate by its ServiceTitan ID. Returns the single upstream record without pagination; use estimates_list to search when the ID is unknown.",
-    schema: estimateGetSchema.shape,
-    handler: async (params) => {
-      const { id } = estimateGetSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/estimates/${id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: estimateGetSchema,
+    request: ({ id }) => client.get(`/tenant/{tenant}/estimates/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "estimates_list",
     domain: "estimates",
     operation: "read",
     description: "Search one requested page of estimates by job, project, location, status, dates, salesperson, or total amount. Use estimates_get for one known estimate; use estimates_export_estimates for incremental synchronization.",
-    schema: estimateListSchema.shape,
-    handler: async (params) => {
-      const parsed = estimateListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/estimates",
-          buildParams({
-            jobId: parsed.jobId,
-            projectId: parsed.projectId,
-            jobNumber: parsed.jobNumber,
-            totalGreater: parsed.totalGreater,
-            totalLess: parsed.totalLess,
-            soldById: parsed.soldById,
-            soldByEmployeeId: parsed.soldByEmployeeId,
-            ids: parsed.ids,
-            page: parsed.page,
-            pageSize: parsed.pageSize,
-            includeTotal: parsed.includeTotal,
-            soldAfter: parsed.soldAfter,
-            soldBefore: parsed.soldBefore,
-            status: parsed.status,
-            active: parsed.active,
-            orderBy: parsed.orderBy,
-            orderByDirection: parsed.orderByDirection,
-            createdBefore: parsed.createdBefore,
-            createdOnOrAfter: parsed.createdOnOrAfter,
-            modifiedBefore: parsed.modifiedBefore,
-            modifiedOnOrAfter: parsed.modifiedOnOrAfter,
-            locationId: parsed.locationId,
-            sort: parsed.sort,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: estimateListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/estimates",
+      buildParams({
+        jobId: input.jobId,
+        projectId: input.projectId,
+        jobNumber: input.jobNumber,
+        totalGreater: input.totalGreater,
+        totalLess: input.totalLess,
+        soldById: input.soldById,
+        soldByEmployeeId: input.soldByEmployeeId,
+        ids: input.ids,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        soldAfter: input.soldAfter,
+        soldBefore: input.soldBefore,
+        status: input.status,
+        active: input.active,
+        orderBy: input.orderBy,
+        orderByDirection: input.orderByDirection,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        locationId: input.locationId,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "estimates_create",
     domain: "estimates",
     operation: "write",
     description: "Create a new estimate",
-    schema: estimateCreateSchema.shape,
-    handler: async (params) => {
-      const parsed = estimateCreateSchema.parse(params);
-      const { statusValue, items, ...rest } = parsed;
-
-      try {
-        const payload = buildParams({
-          ...rest,
-          items: items?.map(normalizeEstimateItemRequest),
-          status: statusValue === undefined ? undefined : { value: statusValue },
-        });
-
-        const data = await client.post("/tenant/{tenant}/estimates", payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    schema: estimateCreateSchema,
+    request: ({ statusValue, items, ...rest }) => {
+      const payload = buildParams({
+        ...rest,
+        items: items?.map(normalizeEstimateItemRequest),
+        status: statusValue === undefined ? undefined : { value: statusValue },
+      });
+      return client.post("/tenant/{tenant}/estimates", payload);
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "estimates_update",
     domain: "estimates",
     operation: "write",
     description: "Update an existing estimate",
-    schema: estimateUpdateSchema.shape,
-    handler: async (params) => {
-      const parsed = estimateUpdateSchema.parse(params);
-      const { id, statusValue, items, ...rest } = parsed;
-
-      try {
-        const payload = buildParams({
-          ...rest,
-          items: items?.map(normalizeEstimateItemRequest),
-          status: statusValue === undefined ? undefined : { value: statusValue },
-        });
-
-        const data = await client.put(`/tenant/{tenant}/estimates/${id}`, payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    schema: estimateUpdateSchema,
+    request: ({ id, statusValue, items, ...rest }) => {
+      const payload = buildParams({
+        ...rest,
+        items: items?.map(normalizeEstimateItemRequest),
+        status: statusValue === undefined ? undefined : { value: statusValue },
+      });
+      return client.put(`/tenant/{tenant}/estimates/${id}`, payload);
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "estimates_sell",
     domain: "estimates",
     operation: "write",
     description: "Mark an estimate as sold",
-    schema: estimateSellSchema.shape,
-    handler: async (params) => {
-      const { id, soldBy } = estimateSellSchema.parse(params);
-
-      try {
-        const data = await client.put(`/tenant/{tenant}/estimates/${id}/sell`, { soldBy });
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: estimateSellSchema,
+    request: ({ id, soldBy }) => client.put(`/tenant/{tenant}/estimates/${id}/sell`, { soldBy }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "estimates_unsell",
     domain: "estimates",
     operation: "write",
     description: "Revert an estimate from sold status",
-    schema: estimateActionSchema.shape,
-    handler: async (params) => {
-      const { id } = estimateActionSchema.parse(params);
-
-      try {
-        const data = await client.put(`/tenant/{tenant}/estimates/${id}/unsell`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: estimateActionSchema,
+    request: ({ id }) => client.put(`/tenant/{tenant}/estimates/${id}/unsell`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "estimates_dismiss",
     domain: "estimates",
     operation: "write",
     description: "Dismiss an estimate",
-    schema: estimateActionSchema.shape,
-    handler: async (params) => {
-      const { id } = estimateActionSchema.parse(params);
-
-      try {
-        const data = await client.put(`/tenant/{tenant}/estimates/${id}/dismiss`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: estimateActionSchema,
+    request: ({ id }) => client.put(`/tenant/{tenant}/estimates/${id}/dismiss`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "estimates_export_estimates",
     domain: "estimates",
     operation: "read",
     description: "Read the incremental estimate export feed for synchronization. Supply from as the change-window start and continue with the response continuation token when present; use estimates_list for interactive filtered browsing and estimates_get for a known ID.",
-    schema: estimateExportSchema.shape,
-    handler: async (params) => {
-      const input = estimateExportSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/estimates/export",
-          buildParams({
-            from: input.from,
-            includeRecentChanges: input.includeRecentChanges,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: estimateExportSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/estimates/export",
+      buildParams({
+        from: input.from,
+        includeRecentChanges: input.includeRecentChanges,
+      }),
+    ),
   });
 }

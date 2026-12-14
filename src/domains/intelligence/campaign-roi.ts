@@ -1,17 +1,14 @@
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { toolError, toolResult } from "../../utils.js";
 import {
   fetchAllPages,
-  fetchAllPagesBlind,
-  fetchAllPagesWithTotal,
   fetchWithWarning,
   firstValue,
   round,
   safeDivide,
-  sumBy,
   toDateRange,
   toNumber,
   toText,
@@ -131,7 +128,7 @@ function parseLeadGenerationReport(report: ReportExecution | null): LeadGenerati
 
 export function registerIntelligenceCampaignPerformanceTool(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
   registry.register({
     name: "intel_campaign_performance",
@@ -179,7 +176,7 @@ export function registerIntelligenceCampaignPerformanceTool(
               warnings,
               "Booking data",
               () =>
-                fetchAllPagesBlind<GenericRecord>(client, "/tenant/{tenant}/bookings", {
+                fetchAllPages<GenericRecord>(client, "/tenant/{tenant}/bookings", {
                   createdOnOrAfter: startIso,
                   createdBefore: endIso,
                 }),

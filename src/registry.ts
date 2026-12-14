@@ -1,19 +1,17 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
-import type { ZodType } from "./schema.js";
-import { z } from "./schema.js";
-
-import { type AuditEntry, AuditLogger, sanitizeParams } from "./audit.js";
+import { AuditLogger } from "./audit.js";
 import type { ServiceTitanClient } from "./client.js";
 import type { ServiceTitanConfig } from "./config.js";
-import { ExperimentalWritesDisabledError } from "./config.js";
-import type { ReportKey } from "./domains/intelligence/report-executor.js";
-import { getRequestContext, withRequestContext } from "./request-context.js";
-import { type ResultChunk, ResultDelivery, getResponseDeliveryFailure } from "./result-delivery.js";
+import type { ReportKey } from "./domains/intelligence/report-contracts.js";
+import { isRecord } from "./json.js";
 import type { Logger } from "./logger.js";
+import { getRequestContext, withRequestContext } from "./request-context.js";
+import { type ResultChunk, ResultDelivery, toolError } from "./result-delivery.js";
+import { z, type ZodType } from "./schema.js";
 import type { ToolResponse } from "./types.js";
-import { DOMAIN_FILTER_REASON, ToolCatalog } from "./tool-catalog.js";
-import { toolError, toolResult } from "./utils.js";
+import { DOMAIN_FILTER_REASON, ToolCatalog, type ToolDeclaration } from "./tool-catalog.js";
+import { auditMutation, checkMutation, inputShape } from "./tool-mutations.js";
 
 export type ToolOperation = "read" | "write" | "delete";
 export const EXPERIMENTAL_MUTATION_NOTICE = "EXPERIMENTAL: This mutation has not been verified against a live ServiceTitan Integration environment. ";
@@ -64,9 +62,12 @@ export interface ToolDefinition {
   cacheKeyParams?: (params: unknown) => unknown;
 }
 
+/** Domain registration needs no access to SDK sessions or execution state. */
+export type ToolRegistrar = Pick<ToolRegistry, "register" | "timezone" | "reportBindings">;
+
 export type DomainLoader = (
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ) => void;
 
 export interface ToolHandlerExtra {
@@ -80,6 +81,50 @@ export interface ToolHandlerExtra {
   requestInfo?: {
     headers?: Record<string, string | string[] | undefined>;
   };
+}
+
+const OUTPUT_SCHEMA = z.object({}).passthrough();
+
+function registration(tool: ToolDeclaration, reusable = false) {
+  const defaults = DEFAULT_ANNOTATIONS[tool.operation];
+  const schema = inputShape(tool);
+  // The SDK accepts raw shapes for one-off registrations and chooses its
+  // own default validator when there are no arguments.
+  const inputSchema = reusable && Object.keys(schema).length ? z.object(schema) : schema;
+  return {
+    description: tool.operation === "read" ? tool.description : EXPERIMENTAL_MUTATION_NOTICE + tool.description,
+    annotations: { ...defaults, ...tool.annotations, readOnlyHint: defaults.readOnlyHint },
+    schema,
+    inputSchema,
+  };
+}
+
+// A prepared deployment creates many MCP sessions with the same declarations.
+// Reuse their validators and discovery metadata, never callbacks or result stores.
+const registrations = new WeakMap<ToolDeclaration, ReturnType<typeof registration>>();
+
+function sharedRegistration(tool: ToolDeclaration) {
+  let definition = registrations.get(tool);
+  if (!definition) {
+    definition = registration(tool, true);
+    registrations.set(tool, definition);
+  }
+  return definition;
+}
+
+function callerIdentity(auth: ToolHandlerExtra["authInfo"]): string | undefined {
+  // Only the transport establishes identity. Tool arguments, request headers
+  // and MCP metadata are controlled by the caller.
+  if (!auth) return;
+  const clientId = typeof auth.clientId === "string" && auth.clientId.trim();
+  if (clientId) return clientId.toLowerCase();
+  if (!isRecord(auth.extra)) return;
+  for (const key of ["caller", "user", "username", "email", "sub"]) {
+    if (!Object.hasOwn(auth.extra, key)) continue;
+    const value = auth.extra[key];
+    const identity = typeof value === "string" && value.trim();
+    if (identity) return identity.toLowerCase();
+  }
 }
 
 export class ToolRegistry {
@@ -123,8 +168,8 @@ export class ToolRegistry {
   }
 
   clearResults(): void {
-    // Legacy SSE reconnects the registry to a new transport. In-flight calls
-    // from the closed session keep their closed publisher.
+    // An embedder may reconnect to a new transport. Calls still in flight
+    // keep the closed publisher of their original session.
     this.sessionResults?.close();
     this.sessionResults = undefined;
   }
@@ -137,13 +182,12 @@ export class ToolRegistry {
     return this.resultDelivery.read(resultId, offset, this.config.maxResponseChars);
   }
 
-
   validateSelection(): void { this.catalog.validateSelection(); }
 
   register(tool: ToolDefinition): void {
     const entry = this.catalog.add(tool);
     if (this.server && !entry.exclusionReason) {
-      this.registerSelected(this.server, { ...tool, domain: entry.tool.domain });
+      this.registerSelected(this.server, entry.tool, tool.handler, registration(entry.tool));
     }
   }
 
@@ -152,34 +196,19 @@ export class ToolRegistry {
     for (const tool of this.catalog.getSelectedTools()) {
       const handler = tool.handler ?? handlers[tool.name];
       if (!handler) throw new Error(`Missing handler for "${tool.name}"`);
-      this.registerSelected(this.server, { ...tool, handler });
+      this.registerSelected(this.server, tool, handler, sharedRegistration(tool));
     }
   }
 
-  private registerSelected(server: McpServer, tool: ToolDefinition): void {
-    const wrappedTool = this.wrapTool({
-      ...tool,
-      description: tool.operation === "read" ? tool.description : EXPERIMENTAL_MUTATION_NOTICE + tool.description,
-    });
-
-    const defaultAnnotations = DEFAULT_ANNOTATIONS[wrappedTool.operation];
-
-    server.registerTool(
-      wrappedTool.name,
-      {
-        description: wrappedTool.description,
-        inputSchema: wrappedTool.schema,
-        outputSchema: z.object({}).passthrough(),
-        annotations: {
-          ...defaultAnnotations,
-          ...wrappedTool.annotations,
-          readOnlyHint: defaultAnnotations.readOnlyHint,
-        },
-      },
-      wrappedTool.handler,
-    );
-
-    this.registeredTools.push(wrappedTool);
+  private registerSelected(
+    server: McpServer,
+    tool: ToolDeclaration,
+    handler: ToolDefinition["handler"],
+    { description, annotations, schema, inputSchema }: ReturnType<typeof registration>,
+  ): void {
+    const invoke: ToolDefinition["handler"] = (params, extra) => this.invoke(tool, handler, params, extra);
+    server.registerTool(tool.name, { description, inputSchema, outputSchema: OUTPUT_SCHEMA, annotations }, invoke);
+    this.registeredTools.push({ ...tool, description, schema, handler: invoke });
   }
 
   registerDomain(name: string, loader: DomainLoader): void {
@@ -219,280 +248,78 @@ export class ToolRegistry {
     );
   }
 
-  private wrapTool(tool: ToolDefinition): ToolDefinition {
-    const isWrite = tool.operation === "write";
-    const requiresDeleteConfirmation = tool.operation === "delete";
-    const isMutating = tool.operation === "write" || tool.operation === "delete";
-    const shouldAudit = isMutating;
-    const isLocalResultRead = tool.domain === "_system" && tool.operation === "read" && tool.name === "st_result_read";
-
-    const schema: Record<string, ZodType> = requiresDeleteConfirmation
-      ? {
-          ...tool.schema,
-          confirm:
-            tool.schema.confirm ??
-            z
-              .boolean()
-              .optional()
-              .default(false)
-              .describe("Set to true to confirm this potentially destructive action"),
+  private async invoke(
+    tool: ToolDeclaration,
+    handler: ToolDefinition["handler"],
+    params: unknown,
+    extra?: ToolHandlerExtra,
+  ): Promise<ToolResponse> {
+    const deadline = new AbortController();
+    const timer = setTimeout(
+      () => deadline.abort(new Error("Tool execution deadline exceeded")),
+      this.config.toolTimeoutMs ?? 900_000,
+    );
+    timer.unref();
+    const signal = extra?.signal ? AbortSignal.any([extra.signal, deadline.signal]) : deadline.signal;
+    try {
+      return await withRequestContext({
+        signal,
+        timezone: this.config.timezone,
+        maxResponseChars: this.config.maxResponseChars,
+        mutatingOperation: false,
+        resultDelivery: this.resultDelivery,
+      }, async () => {
+        if (signal.aborted) return toolError("Tool execution cancelled");
+        const context = { ...extra, signal };
+        // An admitted upstream call may still occupy the last slot during drain.
+        const localRead = tool.domain === "_system" && tool.operation === "read" && tool.name === "st_result_read";
+        if (localRead && getRequestContext().drainingHttpSession) return this.execute(tool, handler, params, context);
+        if (this.activeCalls >= (this.config.maxConcurrentToolCalls ?? 16)) {
+          return toolError("Server is busy; retry after active tool calls complete");
         }
-      : isWrite
-        ? {
-            ...tool.schema,
-            _confirmed:
-              tool.schema._confirmed ??
-              z
-                .boolean()
-                .optional()
-                .describe("Set to true to confirm this write operation"),
-          }
-        : tool.schema;
-
-    const originalHandler = tool.handler;
-
-    /*
-     * Authorization model:
-     * This server is intended for a single trusted operator. Confirmation prompts
-     * for writes and deletes are safety UX to prevent accidental changes, not
-     * access control. Multi-tenant deployments should enforce authorization at the
-     * transport or proxy layer. ST_ALLOWED_CALLERS adds a narrow allowlist check
-     * against caller identity only when the MCP transport exposes one.
-     */
-    const executeHandler = async (
-      params: unknown,
-      extra?: ToolHandlerExtra,
-    ): Promise<ToolResponse> => {
-      const paramRecord = this.toRecord(params);
-      const shouldExecuteDelete = !requiresDeleteConfirmation || paramRecord.confirm === true;
-      const executionParams = isWrite
-        ? this.withoutWriteConfirmation(paramRecord)
-        : requiresDeleteConfirmation
-          ? this.withoutConfirm(paramRecord)
-          : paramRecord;
-
-      const authorizationError = this.authorizeCaller(extra);
-      if (authorizationError) {
-        return authorizationError;
-      }
-
-      if (isMutating && this.config.readonlyMode) {
-        return toolError("Readonly mode: operation not permitted");
-      }
-
-      if (isMutating && this.config.experimentalWrites !== true) {
-        return toolError(new ExperimentalWritesDisabledError());
-      }
-
-      if (isWrite && this.config.confirmWrites && paramRecord._confirmed !== true) {
-        return toolError(
-          "Write confirmation required. Re-call with _confirmed: true to proceed.",
-        );
-      }
-
-      if (!shouldExecuteDelete) {
-        return toolResult(this.buildConfirmationPreview(tool, paramRecord));
-      }
-
-      let result: ToolResponse;
-      try {
-        result = isMutating
-          ? await withRequestContext({ mutatingOperation: true }, () => originalHandler(executionParams, extra))
-          : await originalHandler(executionParams, extra);
-      } catch (error: unknown) {
-        result = toolError(error);
-      }
-      // Auditing observes the business outcome; it must never replace that
-      // outcome or re-enter the handler failure path after a committed write.
-      if (shouldAudit) this.auditResult(tool, executionParams, result);
-      return result;
-    };
-
-    const wrappedHandler = async (params: unknown, extra?: ToolHandlerExtra): Promise<ToolResponse> => {
-      const deadline = new AbortController();
-      const timer = setTimeout(() => deadline.abort(new Error("Tool execution deadline exceeded")), this.config.toolTimeoutMs ?? 900_000);
-      timer.unref();
-      const signal = extra?.signal ? AbortSignal.any([extra.signal, deadline.signal]) : deadline.signal;
-      try {
-        return await withRequestContext({ signal, timezone: this.config.timezone, maxResponseChars: this.config.maxResponseChars, mutatingOperation: false, resultDelivery: this.resultDelivery }, async () => {
-          if (signal.aborted) return toolError("Tool execution cancelled");
-          const handlerExtra = { ...extra, signal };
-          // Local reads can finish while an admitted call occupies the upstream slot.
-          if (isLocalResultRead && getRequestContext().drainingHttpSession) return executeHandler(params, handlerExtra);
-          if (this.activeCalls >= (this.config.maxConcurrentToolCalls ?? 16)) return toolError("Server is busy; retry after active tool calls complete");
-          this.activeCalls += 1;
-          try { return await executeHandler(params, handlerExtra); }
-          finally { this.activeCalls -= 1; }
-        });
-      } finally { clearTimeout(timer); }
-    };
-
-    return { ...tool, schema, handler: wrappedHandler };
+        this.activeCalls++;
+        try {
+          return await this.execute(tool, handler, params, context);
+        } finally {
+          this.activeCalls--;
+        }
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
-  private toRecord(params: unknown): Record<string, unknown> {
-    if (typeof params !== "object" || params === null || Array.isArray(params)) {
-      return {};
+  private async execute(
+    tool: ToolDeclaration,
+    handler: ToolDefinition["handler"],
+    input: unknown,
+    extra: ToolHandlerExtra,
+  ): Promise<ToolResponse> {
+    const { allowedCallers } = this.config;
+    if (allowedCallers != null) {
+      const caller = callerIdentity(extra.authInfo);
+      if (!caller) return toolError("Authorization failed: caller identity unavailable");
+      if (!allowedCallers.includes(caller)) return toolError("Authorization failed: caller not permitted");
     }
 
-    return { ...(params as Record<string, unknown>) };
-  }
-
-  private withoutConfirm(params: Record<string, unknown>): Record<string, unknown> {
-    const { confirm: _confirm, ...rest } = params;
-    return rest;
-  }
-
-  private withoutWriteConfirmation(params: Record<string, unknown>): Record<string, unknown> {
-    const { _confirmed: __confirmed, confirm: _confirm, ...rest } = params;
-    return rest;
-  }
-
-  private authorizeCaller(extra?: ToolHandlerExtra): ToolResponse | null {
-    if (this.config.allowedCallers == null) {
-      return null;
+    const params = isRecord(input) ? { ...input } : {};
+    const mutating = tool.operation !== "read";
+    if (mutating) {
+      const blocked = checkMutation(this.config, tool, params);
+      if (blocked) return blocked;
+      delete params.confirm;
+      if (tool.operation === "write") delete params._confirmed;
     }
 
-    const caller = this.extractCallerIdentity(extra);
-    if (!caller) {
-      return toolError("Authorization failed: caller identity unavailable");
-    }
-
-    if (!this.config.allowedCallers.includes(caller)) {
-      return toolError("Authorization failed: caller not permitted");
-    }
-
-    return null;
-  }
-
-  private extractCallerIdentity(extra?: ToolHandlerExtra): string | null {
-    const authExtra = this.toRecord(extra?.authInfo?.extra);
-
-    const candidates = [
-      extra?.authInfo?.clientId,
-      this.readString(authExtra, "caller"),
-      this.readString(authExtra, "user"),
-      this.readString(authExtra, "username"),
-      this.readString(authExtra, "email"),
-      this.readString(authExtra, "sub"),
-    ];
-
-    for (const candidate of candidates) {
-      const normalized = this.normalizeCaller(candidate);
-      if (normalized) {
-        return normalized;
-      }
-    }
-
-    return null;
-  }
-
-  private readString(record: Record<string, unknown>, key: string): string | undefined {
-    const value = record[key];
-    return typeof value === "string" ? value : undefined;
-  }
-
-  private normalizeCaller(value: string | undefined): string | null {
-    if (typeof value !== "string") {
-      return null;
-    }
-
-    const normalized = value.trim().toLowerCase();
-    return normalized.length > 0 ? normalized : null;
-  }
-
-  private buildConfirmationPreview(
-    tool: ToolDefinition,
-    params: Record<string, unknown>,
-  ): Record<string, unknown> {
-    const resource = this.extractResource(tool.name);
-    const resourceId = this.extractResourceId(params);
-
-    return {
-      action: tool.operation.toUpperCase(),
-      resource,
-      id: resourceId,
-      warning:
-        tool.operation === "delete"
-          ? `This will permanently delete the ${resource}.`
-          : `This will modify ${resource} data in ServiceTitan.`,
-      confirm: `Call ${tool.name} again with confirm=true to proceed.`,
-    };
-  }
-
-  private auditResult(tool: ToolDefinition, params: Record<string, unknown>, result: ToolResponse): void {
+    let result: ToolResponse;
     try {
-      // Entry construction can fail too (for example, an embedder's getter).
-      // Observe asynchronous adapters without delaying the business response.
-      const pending = this.auditLogger.log(this.buildAuditEntry(tool, params, !result.isError, result));
-      void Promise.resolve(pending).catch(() => this.reportAuditFailure());
-    } catch {
-      this.reportAuditFailure();
+      result = mutating
+        ? await withRequestContext({ mutatingOperation: true }, () => handler(params, extra))
+        : await handler(params, extra);
+    } catch (error) {
+      result = toolError(error);
     }
-  }
-
-  private reportAuditFailure(): void {
-    try {
-      // Do not forward sink errors, entry data, or results to another sink.
-      // A broken diagnostic adapter must not recurse or reject unhandled.
-      void Promise.resolve(this.logger.error("Audit recording failed; business result preserved.")).catch(() => {});
-    } catch { /* No functioning diagnostic sink is available. */ }
-  }
-
-  private buildAuditEntry(
-    tool: ToolDefinition,
-    params: Record<string, unknown>,
-    success: boolean,
-    result?: ToolResponse,
-    thrownError?: string,
-  ): AuditEntry {
-    const deliveryFailure = result ? getResponseDeliveryFailure(result) : undefined;
-    const outcomeUnknown = (result?.structuredContent as { error?: { outcomeUnknown?: boolean } } | undefined)?.error?.outcomeUnknown === true;
-    return {
-      timestamp: new Date().toISOString(),
-      tool: tool.name,
-      operation: tool.operation as "write" | "delete",
-      domain: tool.domain,
-      resource: this.extractResource(tool.name),
-      resourceId: this.extractResourceId(params),
-      params: sanitizeParams(params),
-      success: deliveryFailure?.mutationCompleted === true ? true : success,
-      ...(deliveryFailure ? { deliveryError: deliveryFailure.code } : {}),
-      ...(outcomeUnknown ? { outcomeUnknown: true } : {}),
-      error: thrownError ?? this.extractResultError(result),
-    };
-  }
-
-  private extractResultError(result?: ToolResponse): string | undefined {
-    if (!result?.isError) {
-      return undefined;
-    }
-
-    const firstContent = result.content?.[0];
-    return typeof firstContent?.text === "string" ? firstContent.text : "Tool execution failed";
-  }
-
-  private extractResource(toolName: string): string {
-    const segments = toolName.split("_");
-
-    if (segments.length < 3) {
-      return toolName;
-    }
-
-    return segments.slice(1, -1).join("_");
-  }
-
-  private extractResourceId(params: Record<string, unknown>): number | string | undefined {
-    if (typeof params.id === "number" || typeof params.id === "string") {
-      return params.id;
-    }
-
-    for (const [key, value] of Object.entries(params)) {
-      if (/id$/i.test(key) && (typeof value === "number" || typeof value === "string")) {
-        return value;
-      }
-    }
-
-    return undefined;
+    if (mutating) auditMutation(this.auditLogger, this.logger, tool, params, result);
+    return result;
   }
 }

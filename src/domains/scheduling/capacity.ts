@@ -1,8 +1,7 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import { toolError, toolResult } from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
 
 // ServiceTitan's /capacity endpoint requires `skillBasedAvailability` (boolean).
 // Including `jobTypeId` without a matching `args` object triggers a second
@@ -48,23 +47,14 @@ const capacityCalculateSchema = z
 
 export function registerSchedulingCapacityTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_capacity_calculate",
     domain: "scheduling",
     operation: "write",
     description: "Calculate available time slots for scheduling. Returns arrival windows with technician availability for the given business unit(s) within the time window. Note: this is a POST that does not mutate state; it is flagged 'write' due to the HTTP verb.",
-    schema: capacityCalculateSchema.shape,
-    handler: async (params) => {
-      const input = capacityCalculateSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/capacity", input);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    schema: capacityCalculateSchema,
+    request: (input) => client.post("/tenant/{tenant}/capacity", input),
   });
 }

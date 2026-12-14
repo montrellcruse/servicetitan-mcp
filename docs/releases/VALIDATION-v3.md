@@ -1,8 +1,48 @@
 # Stable read-only validation
 
+## Unreleased runtime refactor, December 13, 2026
+
+The working tree retains the 4.0.0 package version and the `readonly-v1`
+support boundary. This is a local evaluation on macOS arm64. No tenant
+credentials, live reads, writes, image builds, remote CI jobs or publication
+were part of this evaluation. A new authorized read-only production check
+on the final release source remains pending.
+
+| Check | Node 22.20.0 | Node 24.22.3 |
+| --- | ---: | ---: |
+| Clean install, lint, types and build | Passed | Passed |
+| npm audit findings after lockfile updates | 0 | 0 |
+| Unit tests with coverage | 723 in 55 files | 723 in 55 files |
+| Built transport and CLI tests | 29 | 29 |
+| Packaging tests, including Docker context | 2 | 2 |
+| Discovery configurations | 9 | 9 |
+| Simulated client load and fault scenarios | 10 + 9 | 10 + 9 |
+
+The pinned inventory covers 580 official operations, 210 request bodies,
+474 handler associations and 27 unsupported tools. The export check captured
+44 registered requests and verified five exclusions. Discovery retained 264
+read-only tools and 458 tools with experimental mutations enabled. Regenerating
+`TOOLS.md` produced the same bytes as `ee04b00`.
+
+As a separate local check, synthetic inputs compared the original and
+refactored implementations on 22,932 path and method combinations, 2,832
+direct handler calls across 472 API adapters, 512 technician scorecard cases
+and 512 labor cases per runtime. Those samples matched, including simulated
+failures and partial reports. The fixtures do not cover every possible
+input. Dedicated regressions cover invalid reference IDs, inconsistent
+pagination, concurrent cancellation, response limits and SSE reconnection.
+Additional local checks reassembled 2,000 randomized Unicode payloads from
+8,439 chunks per runtime and verified the wire budget for each chunk. A
+day-by-day reference calculation agreed with the optimized calendar functions
+for 4,000 date ranges across ten time zones.
+
+See [runtime measurements](../BENCHMARKS.md) for the comparison methodology.
+The [acceptance record](v3-acceptance.json) keeps earlier production evidence
+under `publishedReleaseLiveProduction`.
+
 ## 4.0.0 release evidence
 
-The [acceptance record](v3-acceptance.json) identifies the tested source, runtime builds, and scope of production verification for 4.0.0. The production checks are representative and read-only against one company. They don't certify write operations, independent-company compatibility, or dashboard parity. The sections below describe earlier builds.
+The production checks for the published 4.0.0 package were representative and read-only against one company. They don't certify write operations, independent-company compatibility, or dashboard parity. The sections below describe earlier builds.
 
 ## Production read corrections
 

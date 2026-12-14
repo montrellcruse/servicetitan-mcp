@@ -1,7 +1,7 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { officialRequestSchema } from "../../contracts/index.js";
 import {
   activeFilterParam,
@@ -9,8 +9,6 @@ import {
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 
 const taskGetSchema = z.object({
@@ -72,117 +70,81 @@ const taskListSchema = dateFilterParams(
 const taskCreateSchema = officialRequestSchema("Tasks_Create") as z.ZodObject<z.ZodRawShape>;
 
 const taskCreateSubtaskSchema = (officialRequestSchema("Tasks_CreateSubtask") as z.ZodObject<z.ZodRawShape>).extend({ id: z.number().int() });
-export function registerTaskTools(client: ServiceTitanClient, registry: ToolRegistry): void {
-  registry.register({
+
+export function registerTaskTools(client: ServiceTitanClient, registry: ToolRegistrar): void {
+  registerApiTool(registry, {
     name: "settings_tasks_get",
     domain: "settings",
     operation: "read",
     description: "Retrieve one task by its required ID. Use settings_tasks_list to search when the ID is unknown.",
-    schema: taskGetSchema.shape,
-    handler: async (params) => {
-      const input = taskGetSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/tasks/${input.id}`,
-          buildParams({ includeSubtasks: input.includeSubtasks }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: taskGetSchema,
+    request: (input) => client.get(
+      `/tenant/{tenant}/tasks/${input.id}`,
+      buildParams({ includeSubtasks: input.includeSubtasks }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "settings_tasks_list",
     domain: "settings",
     operation: "read",
     description: "List one requested page of employee tasks using status, assignment, related-record, date, priority, and other filters. Use settings_tasks_get for one known task ID; statuses is preferred over deprecated isClosed.",
-    schema: taskListSchema.shape,
-    handler: async (params) => {
-      const input = taskListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/tasks",
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            active: input.active,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            reportedBefore: input.reportedBefore,
-            reportedOnOrAfter: input.reportedOnOrAfter,
-            completeBefore: input.completeBefore,
-            completeOnOrAfter: input.completeOnOrAfter,
-            isClosed: input.isClosed,
-            statuses: input.statuses,
-            ids: input.ids,
-            name: input.name,
-            includeSubtasks: input.includeSubtasks,
-            businessUnitIds: input.businessUnitIds,
-            employeeTaskTypeIds: input.employeeTaskTypeIds,
-            employeeTaskSourceIds: input.employeeTaskSourceIds,
-            employeeTaskResolutionIds: input.employeeTaskResolutionIds,
-            reportedById: input.reportedById,
-            assignedToId: input.assignedToId,
-            involvedEmployeeIdList: input.involvedEmployeeIdList,
-            customerId: input.customerId,
-            jobId: input.jobId,
-            projectId: input.projectId,
-            priorities: input.priorities,
-            taskNumber: input.taskNumber,
-            jobNumber: input.jobNumber,
-            sort: input.sort,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: taskListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/tasks",
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        active: input.active,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        reportedBefore: input.reportedBefore,
+        reportedOnOrAfter: input.reportedOnOrAfter,
+        completeBefore: input.completeBefore,
+        completeOnOrAfter: input.completeOnOrAfter,
+        isClosed: input.isClosed,
+        statuses: input.statuses,
+        ids: input.ids,
+        name: input.name,
+        includeSubtasks: input.includeSubtasks,
+        businessUnitIds: input.businessUnitIds,
+        employeeTaskTypeIds: input.employeeTaskTypeIds,
+        employeeTaskSourceIds: input.employeeTaskSourceIds,
+        employeeTaskResolutionIds: input.employeeTaskResolutionIds,
+        reportedById: input.reportedById,
+        assignedToId: input.assignedToId,
+        involvedEmployeeIdList: input.involvedEmployeeIdList,
+        customerId: input.customerId,
+        jobId: input.jobId,
+        projectId: input.projectId,
+        priorities: input.priorities,
+        taskNumber: input.taskNumber,
+        jobNumber: input.jobNumber,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "settings_tasks_create",
     domain: "settings",
     operation: "write",
     description: "Create a task",
-    schema: taskCreateSchema.shape,
-    handler: async (params) => {
-      const input = taskCreateSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/tasks", buildParams(input));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: taskCreateSchema,
+    request: (input) => client.post("/tenant/{tenant}/tasks", buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "settings_tasks_create_subtask",
     domain: "settings",
     operation: "write",
     description: "Create a subtask under an existing task",
-    schema: taskCreateSubtaskSchema.shape,
-    handler: async (params) => {
-      const input = taskCreateSubtaskSchema.parse(params);
-      const { id, ...body } = input;
-
-      try {
-        const data = await client.post(
-          `/tenant/{tenant}/tasks/${id}/subtasks`, body,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: taskCreateSubtaskSchema,
+    request: ({ id, ...body }) => client.post(
+      `/tenant/{tenant}/tasks/${id}/subtasks`, body,
+    ),
   });
 }

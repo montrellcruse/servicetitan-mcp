@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { ServiceTitanApiError, type ServiceTitanClient } from "./client.js";
 import type { ServiceTitanConfig } from "./config.js";
-import { getOfficialOperation, OFFICIAL_OPERATIONS } from "./contracts/index.js";
-import { INTELLIGENCE_REPORT_CONTRACTS, inspectReportDefinition, type ReportKey } from "./domains/intelligence/report-executor.js";
+import { getRuntimeOperation } from "./contracts/operations.js";
+import { RUNTIME_OPERATIONS } from "./contracts/runtime-operations.js";
+import { INTELLIGENCE_REPORT_CONTRACTS, inspectReportDefinition, type ReportContract, type ReportKey } from "./domains/intelligence/report-contracts.js";
 import { Logger } from "./logger.js";
 import { prepareToolCatalog } from "./prepare-tool-catalog.js";
 import { getRequestContext, throwIfAborted } from "./request-context.js";
@@ -42,29 +43,28 @@ function fingerprint(value: unknown): string {
 type ReadinessOptions = { reports?: boolean; domains?: readonly string[] };
 
 function findExportProbe(tools: readonly Readonly<ToolDeclaration>[], preferredPaths: ReadonlySet<string>): string | undefined {
-  const scopeKey = (scopes: readonly string[]) => [...scopes].sort().join(" ");
   const exportScopes = new Set<string>();
   for (const { domain, apiContract } of tools) {
     if (domain !== "export" || !apiContract || !("operationId" in apiContract)) continue;
-    const { scopes } = getOfficialOperation(apiContract.operationId);
-    if (scopes.length) exportScopes.add(scopeKey(scopes));
+    const { scopeKey } = getRuntimeOperation(apiContract.operationId);
+    if (scopeKey) exportScopes.add(scopeKey);
   }
 
   // Incremental exports lack a page-size bound. Check a documented paginated read
   // with the same scopes and no required filters, using only the first record.
-  const boundedReads = OFFICIAL_OPERATIONS.filter(({ method, path, scopes, parameters }) =>
-    method === "GET" && !path.includes("/export/") && exportScopes.has(scopeKey(scopes))
-    && !parameters.some(parameter => parameter.required && (parameter.in !== "path" || parameter.name !== "tenant"))
-    && ["page", "pageSize"].every(name =>
-      parameters.some(parameter => parameter.in === "query" && parameter.name === name)),
-  );
-  return boundedReads.find(({ fullPath }) => preferredPaths.has(fullPath))?.fullPath ?? boundedReads[0]?.fullPath;
+  let fallback: string | undefined;
+  for (const { boundedRead, scopeKey, fullPath } of RUNTIME_OPERATIONS) {
+    if (!boundedRead || !exportScopes.has(scopeKey)) continue;
+    if (preferredPaths.has(fullPath)) return fullPath;
+    fallback ??= fullPath;
+  }
+  return fallback;
 }
 
-function planReports(catalog: ToolCatalog, reports: boolean | undefined) {
+function planReports(tools: readonly Readonly<ToolDeclaration>[], reports: boolean | undefined) {
   if (reports === false) return [];
   const requirements = new Map<ReportKey, boolean>();
-  for (const tool of catalog.getSelectedTools()) {
+  for (const tool of tools) {
     for (const key of tool.reports?.optional ?? []) {
       if (!requirements.has(key)) requirements.set(key, false);
     }
@@ -74,6 +74,94 @@ function planReports(catalog: ToolCatalog, reports: boolean | undefined) {
     reports === true || requirements.has(contract.key)
       ? [{ contract, required: reports === true || requirements.get(contract.key) === true }]
       : []);
+}
+
+// Leave capacity for other tools on the shared eight-request client. Each
+// worker pulls the next independent GET only after its previous one settles.
+const PROBE_CONCURRENCY = 4;
+
+async function runProbes<T, R>(plan: readonly T[], check: (item: T) => Promise<R>): Promise<R[]> {
+  const { signal } = getRequestContext();
+  const results = new Array<R>(plan.length);
+  let next = 0;
+
+  async function worker() {
+    while (next < plan.length) {
+      throwIfAborted(signal);
+      const index = next++;
+      results[index] = await check(plan[index]);
+      throwIfAborted(signal);
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(plan.length, PROBE_CONCURRENCY) }, worker));
+  return results;
+}
+
+type ModuleStatus =
+  | { status: "available" }
+  | { status: "unavailable"; httpStatus: number; reason: string }
+  | { status: "unverified"; reason: string };
+
+async function checkModules(
+  client: ServiceTitanClient,
+  tools: readonly Readonly<ToolDeclaration>[],
+  domains?: readonly string[],
+) {
+  const selected = new Set(
+    tools.filter(tool => !domains || domains.includes(tool.domain))
+      .flatMap(tool => [tool.domain, ...(tool.readinessDomains ?? [])]),
+  );
+  const plan: Array<readonly [domain: string, path: string]> =
+    READINESS_PROBES.filter(([domain]) => selected.has(domain));
+  const paths = new Set(plan.map(([, path]) => path));
+  const modules: Array<ModuleStatus & { domain: string; path?: string }> = [];
+
+  if (selected.has("export")) {
+    const path = findExportProbe(tools, paths);
+    if (path) {
+      paths.add(path);
+      plan.push(["export", path]);
+    } else {
+      modules.push({ domain: "export", status: "unverified", reason: "No bounded read shares the scopes of a selected export" });
+    }
+  }
+
+  const byPath = new Map<string, ModuleStatus>(await runProbes([...paths], async path => {
+    try {
+      await client.get(path, { page: 1, pageSize: 1 });
+      return [path, { status: "available" }] as const;
+    } catch (error) {
+      return [path, { status: "unavailable", ...safeFailure(error) }] as const;
+    }
+  }));
+
+  for (const [domain, path] of plan) modules.push({ domain, path, ...byPath.get(path)! });
+  return modules;
+}
+
+async function checkReport(
+  client: ServiceTitanClient,
+  config: ServiceTitanConfig,
+  { contract, required }: { contract: ReportContract; required: boolean },
+) {
+  const { key } = contract;
+  try {
+    const { binding, definition, errors } = await inspectReportDefinition(client, contract, config.reportBindings);
+    const fields = (Array.isArray(definition?.fields) ? definition.fields : [])
+      .filter((f): f is Record<string, unknown> => !!f && typeof f === "object")
+      .map(f => ({ name: f.name, dataType: f.dataType }));
+    const parameters = (Array.isArray(definition?.parameters) ? definition.parameters : [])
+      .filter((p): p is Record<string, unknown> => !!p && typeof p === "object")
+      .map(p => ({ name: p.name, dataType: p.dataType, isArray: p.isArray, isRequired: p.isRequired }));
+    return {
+      key, binding, required, status: errors.length ? "incompatible" : "available", errors,
+      definitionFingerprint: fingerprint({ fields, parameters }), fields, parameters,
+      ...(key === "166" ? { grossPayAvailable: fields.some(f => f.name === "GrossPay") } : {}),
+    };
+  } catch (error) {
+    return { key, required, status: "unavailable", ...safeFailure(error) };
+  }
 }
 
 export async function checkReadiness(
@@ -92,85 +180,36 @@ export async function checkCatalogReadiness(
   catalog: ToolCatalog,
   options: ReadinessOptions = {},
 ): Promise<Record<string, unknown>> {
-  const manifest: Record<string, unknown> = {
+  const manifest = {
     schemaVersion: 1,
     checkedAt: new Date().toISOString(),
     environment: config.environment,
     timezone: config.timezone,
     readonly: config.readonlyMode,
-    status: "ready",
     scopeCoverage: "Representative read access only; write scopes and unprobed operations are not certified",
   };
-  throwIfAborted(getRequestContext().signal);
-  try { await client.ensureToken(); throwIfAborted(getRequestContext().signal); manifest.authentication = "ok"; }
-  catch (error) { throwIfAborted(getRequestContext().signal); return { ...manifest, status: "unavailable", authentication: "failed", failure: safeFailure(error) }; }
+  const { signal } = getRequestContext();
+  throwIfAborted(signal);
+  try {
+    await client.ensureToken();
+  } catch (error) {
+    throwIfAborted(signal);
+    return { ...manifest, status: "unavailable", authentication: "failed", failure: safeFailure(error) };
+  }
+  throwIfAborted(signal);
 
-  const selectedTools = catalog.getSelectedTools();
-  const probeDomains = new Set(
-    selectedTools
-      .filter(tool => !options.domains || options.domains.includes(tool.domain))
-      .flatMap(tool => [tool.domain, ...(tool.readinessDomains ?? [])]),
-  );
-  const includesDomain = (domain: string) => probeDomains.has(domain);
-  const probePlan: Array<readonly [domain: string, path: string]> = READINESS_PROBES.filter(([domain]) => includesDomain(domain));
-  const probes: Array<Record<string, unknown>> = [];
-  if (includesDomain("export")) {
-    const exportPath = findExportProbe(selectedTools, new Set(probePlan.map(([, path]) => path)));
-    if (exportPath) {
-      probePlan.push(["export", exportPath]);
-    } else {
-      probes.push({ domain: "export", status: "unverified", reason: "No bounded read shares the scopes of a selected export" });
-      manifest.status = "partial";
-    }
+  const tools = catalog.getSelectedTools();
+  const modules = await checkModules(client, tools, options.domains);
+  const reports = await runProbes(planReports(tools, options.reports), item => checkReport(client, config, item));
+  const partial = modules.some(probe => probe.status !== "available")
+    || reports.some(report => report.required && report.status !== "available");
+  const limitations = [
+    "One company configuration per manifest",
+    "No business records are retained",
+    "Readiness does not reconcile KPI amounts against dashboards",
+  ];
+  for (const { key, required, status } of reports) {
+    if (!required && status !== "available") limitations.push(`Optional report ${key} is ${status}`);
   }
-  for (const [domain, path] of probePlan) {
-    getRequestContext().signal?.throwIfAborted();
-    const existing = probes.find(probe => probe.path === path);
-    if (existing) {
-      probes.push({ ...existing, domain });
-      continue;
-    }
-    try {
-      await client.get(path, { page: 1, pageSize: 1 });
-      throwIfAborted(getRequestContext().signal);
-      probes.push({ domain, path, status: "available" });
-    } catch (error) {
-      throwIfAborted(getRequestContext().signal);
-      probes.push({ domain, path, status: "unavailable", ...safeFailure(error) });
-      manifest.status = "partial";
-    }
-  }
-  manifest.modules = probes;
-  const limitations = ["One company configuration per manifest", "No business records are retained", "Readiness does not reconcile KPI amounts against dashboards"];
-  const reports: Array<Record<string, unknown>> = [];
-  for (const { contract, required } of planReports(catalog, options.reports)) {
-    throwIfAborted(getRequestContext().signal);
-    let status: "available" | "incompatible" | "unavailable";
-    try {
-      const { binding, definition, errors } = await inspectReportDefinition(client, contract, config.reportBindings);
-      throwIfAborted(getRequestContext().signal);
-      const fields = (Array.isArray(definition?.fields) ? definition.fields : [])
-        .filter((f): f is Record<string, unknown> => !!f && typeof f === "object")
-        .map(f => ({ name: f.name, dataType: f.dataType }));
-      const parameters = (Array.isArray(definition?.parameters) ? definition.parameters : [])
-        .filter((p): p is Record<string, unknown> => !!p && typeof p === "object")
-        .map(p => ({ name: p.name, dataType: p.dataType, isArray: p.isArray, isRequired: p.isRequired }));
-      status = errors.length ? "incompatible" : "available";
-      reports.push({ key: contract.key, binding, required, status, errors,
-        definitionFingerprint: fingerprint({ fields, parameters }), fields, parameters,
-        ...(contract.key === "166" ? { grossPayAvailable: fields.some(f => f.name === "GrossPay") } : {}),
-      });
-    } catch (error) {
-      throwIfAborted(getRequestContext().signal);
-      status = "unavailable";
-      reports.push({ key: contract.key, required, status, ...safeFailure(error) });
-    }
-    if (status !== "available") {
-      if (required) manifest.status = "partial";
-      else limitations.push(`Optional report ${contract.key} is ${status}`);
-    }
-  }
-  manifest.reports = reports;
-  manifest.limitations = limitations;
-  return manifest;
+  return { ...manifest, status: partial ? "partial" : "ready", authentication: "ok", modules, reports, limitations };
 }

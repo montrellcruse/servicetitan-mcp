@@ -1,8 +1,7 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import { toolError, toolResult } from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
 
 const gpsPingSchema = z.object({
   recordedOn: z
@@ -21,11 +20,12 @@ const gpsPingSchema = z.object({
     .optional()
     .describe("Technician identifier from the provider system"),
 });
+
 export function registerPeopleGpsTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "people_gps_create",
     domain: "people",
     operation: "write",
@@ -37,21 +37,9 @@ export function registerPeopleGpsTools(
         .min(1)
         .describe("One or more GPS ping events to ingest"),
     },
-    handler: async (params) => {
-      const { gpsProvider, pings } = params as {
-        gpsProvider: string;
-        pings: Array<z.infer<typeof gpsPingSchema>>;
-      };
-
-      try {
-        const data = await client.post(
-          `/tenant/{tenant}/gps-provider/${gpsProvider}/gps-pings`,
-          { pings },
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ gpsProvider, pings }) => client.post(
+      `/tenant/{tenant}/gps-provider/${gpsProvider}/gps-pings`,
+      { pings },
+    ),
   });
 }

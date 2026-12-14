@@ -1,16 +1,9 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { officialRequestSchema } from "../../contracts/index.js";
-import {
-  buildParams,
-  dateFilterParams,
-  paginationParams,
-  sortParam,
-  toolError,
-  toolResult,
-} from "../../utils.js";
+import { buildParams, dateFilterParams, paginationParams, sortParam } from "../../utils.js";
 
 function withDescribedDateFilters<T extends z.ZodRawShape>(schema: z.ZodObject<T>) {
   return dateFilterParams(schema).extend({
@@ -67,9 +60,9 @@ const nonJobAppointmentListSchema = paginationParams(
 
 export function registerSchedulingNonJobAppointmentTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_non_job_appointments_get",
     domain: "scheduling",
     operation: "read",
@@ -77,19 +70,10 @@ export function registerSchedulingNonJobAppointmentTools(
     schema: {
       id: z.number().int().describe("Non-job appointment ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/non-job-appointments/${id}`);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id }) => client.get(`/tenant/{tenant}/non-job-appointments/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_non_job_appointments_delete",
     domain: "scheduling",
     operation: "delete",
@@ -97,78 +81,42 @@ export function registerSchedulingNonJobAppointmentTools(
     schema: {
       id: z.number().int().describe("Non-job appointment ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        const data = await client.delete(`/tenant/{tenant}/non-job-appointments/${id}`);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id }) => client.delete(`/tenant/{tenant}/non-job-appointments/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_non_job_appointments_update",
     domain: "scheduling",
     operation: "write",
     description: "Update a non-job appointment",
-    schema: nonJobAppointmentUpdateSchema.shape,
-    handler: async (params) => {
-      const { id, ...payload } = nonJobAppointmentUpdateSchema.parse(params);
-
-      try {
-        const data = await client.put(
-          `/tenant/{tenant}/non-job-appointments/${id}`,
-          buildParams(payload),
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    schema: nonJobAppointmentUpdateSchema,
+    request: ({ id, ...payload }) => client.put(
+      `/tenant/{tenant}/non-job-appointments/${id}`,
+      buildParams(payload),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_non_job_appointments_list",
     domain: "scheduling",
     operation: "read",
     description: "List one requested page of non-job appointments using IDs, technician, timesheet code, schedule visibility, active state, start bounds, and created or modified timestamps. Use scheduling_non_job_appointments_get for a known appointment; use dispatch appointment tools for appointments attached to jobs.",
     schema: nonJobAppointmentListSchema.shape,
-    handler: async (params) => {
-      const typed = params as z.infer<typeof nonJobAppointmentListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/non-job-appointments",
-          buildParams(typed),
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/non-job-appointments",
+      buildParams(input),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_non_job_appointments_create",
     domain: "scheduling",
     operation: "write",
     description: "Create a non-job appointment",
-    schema: nonJobAppointmentCreateSchema.shape,
-    handler: async (params) => {
-      const typed = nonJobAppointmentCreateSchema.parse(params);
-
-      try {
-        const data = await client.post(
-          "/tenant/{tenant}/non-job-appointments",
-          buildParams(typed),
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    schema: nonJobAppointmentCreateSchema,
+    request: (input) => client.post(
+      "/tenant/{tenant}/non-job-appointments",
+      buildParams(input),
+    ),
   });
 }

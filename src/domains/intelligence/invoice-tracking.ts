@@ -1,7 +1,7 @@
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { executeReport, type ReportExecution } from "./report-executor.js";
 import { toolError, toolResult } from "../../utils.js";
 import {
@@ -14,7 +14,7 @@ import {
   toNumber,
   toText,
 } from "./helpers.js";
-import { resolveBusinessUnitId } from "./resolvers.js";
+import { businessUnitFilter } from "./resolvers.js";
 
 const invoiceTrackingSchema = z.object({
   startDate: z.string().describe("Start date (YYYY-MM-DD)"),
@@ -100,7 +100,7 @@ function buildBreakdown(
 
 export function registerIntelligenceInvoiceTrackingTool(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
   registry.register({
     name: "intel_invoice_tracking",
@@ -117,14 +117,7 @@ export function registerIntelligenceInvoiceTrackingTool(
         toDateRange(input.startDate, input.endDate, registry.timezone);
         const warnings: string[] = [];
 
-        const buResolved = await resolveBusinessUnitId(client, input.businessUnitId, input.businessUnitName);
-        const effectiveBuId = buResolved.id;
-        if (input.businessUnitName && !effectiveBuId) {
-          warnings.push(`Business unit "${input.businessUnitName}" not found. Showing all business units.`);
-        }
-        if (buResolved.resolvedName) {
-          warnings.push(`Resolved "${input.businessUnitName}" → ${buResolved.resolvedName} (ID: ${effectiveBuId})`);
-        }
+        const effectiveBuId = await businessUnitFilter(client, input, warnings);
 
         const baseParams: Array<{ name: string; value: string }> = [
           { name: "From", value: input.startDate },

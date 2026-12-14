@@ -3,7 +3,7 @@
 // Run: node scripts/generate-contract-manifest.mjs
 import type { OfficialOperationContract } from "./types.js";
 
-export const OFFICIAL_OPERATIONS: readonly OfficialOperationContract[] = Object.freeze([
+const operations: OfficialOperationContract[] = [
   {
     "id": "ApBills_GetListPaginated",
     "document": "tenant-accounting-v2.json",
@@ -162053,4 +162053,5 @@ export const OFFICIAL_OPERATIONS: readonly OfficialOperationContract[] = Object.
       }
     ]
   }
-]);
+];
+export const OFFICIAL_OPERATIONS = /* @__PURE__ */ Object.freeze(operations);

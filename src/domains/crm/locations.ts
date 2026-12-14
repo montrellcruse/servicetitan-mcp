@@ -1,7 +1,7 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { officialRequestSchema } from "../../contracts/index.js";
 import {
   activeFilterParam,
@@ -33,17 +33,6 @@ const locationCustomFieldSchema = z.object({
 const locationExternalDataSchema = z.object({
   key: z.string().optional().describe("External data key"),
   value: z.string().optional().describe("External data value"),
-});
-
-const locationContactSchema = z.object({
-  type: z.string().optional().describe("Contact type"),
-  value: z.string().optional().describe("Contact value"),
-  memo: z.string().optional().describe("Contact memo"),
-});
-
-const locationPhoneSettingsSchema = z.object({
-  phoneNumber: z.string().optional().describe("Phone number"),
-  doNotText: z.boolean().optional().describe("Do not text flag"),
 });
 
 const locationIdSchema = z.object({
@@ -164,271 +153,171 @@ const locationLaborTypesListSchema = paginationParams(
     .extend(activeFilterParam()),
 );
 
-
 export function registerLocationTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_get",
     domain: "crm",
     operation: "read",
     description: "Retrieve one service-location record by ID, including its customer and address data. Use crm_locations_list to search by customer, address, external data, activity, or date ranges.",
     schema: locationIdSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof locationIdSchema>;
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/locations/${input.id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(`/tenant/{tenant}/locations/${input.id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_update",
     domain: "crm",
     operation: "write",
     description: "Patch a location",
     schema: locationUpdateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof locationUpdateSchema>;
-
-      try {
-        const data = await client.patch(`/tenant/{tenant}/locations/${input.id}`, input.payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(`/tenant/{tenant}/locations/${input.id}`, input.payload),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_create",
     domain: "crm",
     operation: "write",
     description: "Create a location",
-    schema: locationCreateSchema.shape,
-    handler: async (params) => {
-      const input = locationCreateSchema.parse(params);
-
-      try {
-        const data = await client.post(
-          "/tenant/{tenant}/locations",
-          input,
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: locationCreateSchema,
+    request: (input) => client.post(
+      "/tenant/{tenant}/locations",
+      input,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_list",
     domain: "crm",
     operation: "read",
     description: "Search service locations by IDs, customer, name, address, coordinates, external data, activity, or date ranges. Returns one page; use crm_locations_get for a known ID.",
     schema: locationListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof locationListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/locations",
-          buildParams({
-            ids: input.ids,
-            name: input.name,
-            customerId: input.customerId,
-            street: input.street,
-            unit: input.unit,
-            city: input.city,
-            state: input.state,
-            zip: input.zip,
-            country: input.country,
-            latitude: input.latitude,
-            longitude: input.longitude,
-            active: input.active,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            sort: input.sort,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            externalDataApplicationGuid: input.externalDataApplicationGuid,
-            externalDataKey: input.externalDataKey,
-            externalDataValues: input.externalDataValues,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/locations",
+      buildParams({
+        ids: input.ids,
+        name: input.name,
+        customerId: input.customerId,
+        street: input.street,
+        unit: input.unit,
+        city: input.city,
+        state: input.state,
+        zip: input.zip,
+        country: input.country,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        active: input.active,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        sort: input.sort,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        externalDataApplicationGuid: input.externalDataApplicationGuid,
+        externalDataKey: input.externalDataKey,
+        externalDataValues: input.externalDataValues,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_notes_list",
     domain: "crm",
     operation: "read",
     description: "List one page of notes attached to a known service location, optionally filtered by created or modified timestamps. Requires the location ID.",
     schema: locationNotesListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof locationNotesListSchema>;
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/locations/${input.id}/notes`,
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      `/tenant/{tenant}/locations/${input.id}/notes`,
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_notes_create",
     domain: "crm",
     operation: "write",
     description: "Create a note for a location",
-    schema: locationCreateNoteSchema.shape,
-    handler: async (params) => {
-      const input = locationCreateNoteSchema.parse(params); const { id, ...body } = input;
-
-      try {
-        const data = await client.post(`/tenant/{tenant}/locations/${id}/notes`, body);
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: locationCreateNoteSchema,
+    request: ({ id, ...body }) => client.post(`/tenant/{tenant}/locations/${id}/notes`, body),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_notes_delete",
     domain: "crm",
     operation: "delete",
     description: "Delete a location note",
     schema: locationNoteSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof locationNoteSchema>;
-
-      try {
-        await client.delete(`/tenant/{tenant}/locations/${input.id}/notes/${input.noteId}`);
-        return toolResult({
-          success: true,
-          message: "Location note deleted successfully",
-        });
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    request: async (input) => {
+      await client.delete(`/tenant/{tenant}/locations/${input.id}/notes/${input.noteId}`);
+      return {
+        success: true,
+        message: "Location note deleted successfully",
+      };
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_contacts_list",
     domain: "crm",
     operation: "read",
     description: "List one page of contacts attached to a known service location. Use crm_locations_contacts_modified_list for cross-location incremental contact queries.",
     schema: locationContactsListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof locationContactsListSchema>;
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/locations/${input.id}/contacts`,
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      `/tenant/{tenant}/locations/${input.id}/contacts`,
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_contacts_create",
     domain: "crm",
     operation: "write",
     description: "Create a contact for a location",
-    schema: locationCreateContactSchema.shape,
-    handler: async (params) => {
-      const input = locationCreateContactSchema.parse(params); const { id, ...body } = input;
-
-      try {
-        const data = await client.post(
-          `/tenant/{tenant}/locations/${id}/contacts`, body,
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: locationCreateContactSchema,
+    request: ({ id, ...body }) => client.post(
+      `/tenant/{tenant}/locations/${id}/contacts`, body,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_contacts_delete",
     domain: "crm",
     operation: "delete",
     description: "Delete a location contact",
     schema: locationContactIdSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof locationContactIdSchema>;
-
-      try {
-        await client.delete(`/tenant/{tenant}/locations/${input.id}/contacts/${input.contactId}`);
-        return toolResult({
-          success: true,
-          message: "Location contact deleted successfully",
-        });
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    request: async (input) => {
+      await client.delete(`/tenant/{tenant}/locations/${input.id}/contacts/${input.contactId}`);
+      return {
+        success: true,
+        message: "Location contact deleted successfully",
+      };
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_contacts_update",
     domain: "crm",
     operation: "write",
     description: "Patch a location contact",
-    schema: locationUpdateContactSchema.shape,
-    handler: async (params) => {
-      const input = locationUpdateContactSchema.parse(params); const { id, contactId, ...body } = input;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/locations/${id}/contacts/${contactId}`, body,
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: locationUpdateContactSchema,
+    request: ({ id, contactId, ...body }) => client.patch(
+      `/tenant/{tenant}/locations/${id}/contacts/${contactId}`, body,
+    ),
   });
 
   registry.register({
@@ -466,105 +355,71 @@ export function registerLocationTools(
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_tags_create",
     domain: "crm",
     operation: "write",
     description: "Create a tag assignment for a location",
     schema: locationTagSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof locationTagSchema>;
-
-      try {
-        const data = await client.post(
-          `/tenant/{tenant}/locations/${input.id}/tags/${input.tagTypeId}`,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post(
+      `/tenant/{tenant}/locations/${input.id}/tags/${input.tagTypeId}`,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_tags_delete",
     domain: "crm",
     operation: "delete",
     description: "Delete a tag assignment from a location",
     schema: locationTagSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof locationTagSchema>;
-
-      try {
-        await client.delete(`/tenant/{tenant}/locations/${input.id}/tags/${input.tagTypeId}`);
-        return toolResult({
-          success: true,
-          message: "Location tag deleted successfully",
-        });
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    request: async (input) => {
+      await client.delete(`/tenant/{tenant}/locations/${input.id}/tags/${input.tagTypeId}`);
+      return {
+        success: true,
+        message: "Location tag deleted successfully",
+      };
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_locations_custom_field_types_list",
     domain: "crm",
     operation: "read",
     description: "List one page of custom-field type definitions available to locations, with created and modified date filters. This returns field metadata, not values for one location.",
     schema: locationCustomFieldTypesSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof locationCustomFieldTypesSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/locations/custom-fields",
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            sort: input.sort,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/locations/custom-fields",
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_location_labor_types_list",
     domain: "crm",
     operation: "read",
     description: "List one page of labor-type assignment records for specified location IDs, optionally filtered by active state or creation time. Use this to determine which labor types apply across known service locations.",
     schema: locationLaborTypesListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof locationLaborTypesListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/locations/rates",
-          buildParams({
-            locationIds: input.locationIds,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            active: input.active,
-            sort: input.sort,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/locations/rates",
+      buildParams({
+        locationIds: input.locationIds,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        active: input.active,
+        sort: input.sort,
+      }),
+    ),
   });
 }

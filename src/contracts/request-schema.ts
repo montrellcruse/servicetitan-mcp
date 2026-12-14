@@ -1,4 +1,5 @@
 import { z } from "../schema.js";
+import { getRuntimeOperation } from "./operations.js";
 import { OFFICIAL_OPERATIONS } from "./official-operations.generated.js";
 import type { JsonSchema, OfficialOperationContract } from "./types.js";
 
@@ -58,13 +59,11 @@ export function zodFromOfficialSchema(schema: JsonSchema): z.ZodTypeAny {
 }
 
 export function getOfficialOperation(operationId: string): OfficialOperationContract {
-  const matches = OFFICIAL_OPERATIONS.filter(({ id }) => id === operationId);
-  if (matches.length !== 1) throw new Error(`Expected one pinned ServiceTitan operation ${operationId}; found ${matches.length}`);
-  return matches[0];
+  return OFFICIAL_OPERATIONS[getRuntimeOperation(operationId).sourceIndex];
 }
 
 export function officialRequestSchema(operationId: string, mediaType = "application/json"): z.ZodTypeAny {
-  const operation = getOfficialOperation(operationId);
+  const operation = getRuntimeOperation(operationId);
   const contract = operation.request.find((request) => request.mediaType === mediaType) ?? operation.request.find((request) => request.mediaType.includes("json"));
   if (!contract) throw new Error(`Pinned ServiceTitan operation ${operationId} has no JSON request body`);
   return zodFromOfficialSchema(contract.schema);

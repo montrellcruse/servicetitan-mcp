@@ -1,8 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import { buildParams, dateFilterParams, paginationParams, sortParam, toolError, toolResult } from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { buildParams, dateFilterParams, paginationParams, sortParam } from "../../utils.js";
 
 const apCreditsListSchema = dateFilterParams(
   paginationParams(
@@ -25,54 +25,36 @@ const apCreditsMarkAsExportedSchema = z.object({
 
 export function registerApCreditTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_ap_credits_mark_as_exported",
     domain: "accounting",
     operation: "write",
     description: "Mark AP credits as exported",
-    schema: apCreditsMarkAsExportedSchema.shape,
-    handler: async (params) => {
-      const input = apCreditsMarkAsExportedSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/ap-credits/markasexported", input.items);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: apCreditsMarkAsExportedSchema,
+    request: (input) => client.post("/tenant/{tenant}/ap-credits/markasexported", input.items),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "accounting_ap_credits_list",
     domain: "accounting",
     operation: "read",
     description: "List one requested page of vendor AP credits, filterable by credit IDs and created or modified timestamps. Use this for credits on vendor accounts; use accounting_ap_payments_list for AP disbursements and accounting_payments_list for customer receipts.",
     schema: apCreditsListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof apCreditsListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/ap-credits",
-          buildParams({
-            ids: input.ids,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            sort: input.sort,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/ap-credits",
+      buildParams({
+        ids: input.ids,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        sort: input.sort,
+      }),
+    ),
   });
 }

@@ -1,34 +1,27 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import { toolError, toolResult } from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
 
 const hourRangeSchema = z.object({
   fromHour: z.number().int().describe("Starting hour (0-23)"),
   toHour: z.number().int().describe("Ending hour (0-23)"),
 });
+
 export function registerSchedulingBusinessHourTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_business_hours_list",
     domain: "scheduling",
     operation: "read",
     description: "Retrieve the tenant business-hours configuration used for scheduling availability. This returns configured hours rather than appointment records or calculated open capacity.",
     schema: {},
-    handler: async () => {
-      try {
-        const data = await client.get("/tenant/{tenant}/business-hours");
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: () => client.get("/tenant/{tenant}/business-hours"),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_business_hours_create",
     domain: "scheduling",
     operation: "write",
@@ -44,23 +37,10 @@ export function registerSchedulingBusinessHourTools(
         .describe("Saturday hour ranges to configure"),
       sunday: z.array(hourRangeSchema).optional().describe("Sunday hour ranges to configure"),
     },
-    handler: async (params) => {
-      const typed = params as {
-        weekdays?: Array<z.infer<typeof hourRangeSchema>>;
-        saturday?: Array<z.infer<typeof hourRangeSchema>>;
-        sunday?: Array<z.infer<typeof hourRangeSchema>>;
-      };
-
-      try {
-        const data = await client.post("/tenant/{tenant}/business-hours", {
-          weekdays: typed.weekdays ?? [],
-          saturday: typed.saturday ?? [],
-          sunday: typed.sunday ?? [],
-        });
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post("/tenant/{tenant}/business-hours", {
+      weekdays: input.weekdays ?? [],
+      saturday: input.saturday ?? [],
+      sunday: input.sunday ?? [],
+    }),
   });
 }

@@ -1,15 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import {
-  buildParams,
-  dateFilterParams,
-  paginationParams,
-  sortParam,
-  toolError,
-  toolResult,
-} from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { buildParams, dateFilterParams, paginationParams, sortParam } from "../../utils.js";
 
 const safePathSegmentSchema = z
   .string()
@@ -86,266 +79,178 @@ const contactRelationshipListSchema = paginationParams(
   }),
 );
 
-
 export function registerContactTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_contacts_get",
     domain: "crm",
     operation: "read",
     description: "Retrieve one CRM contact record by UUID, including its stored identity fields. Use crm_contacts_list to search by name, title, reference ID, archive status, or change dates.",
     schema: contactIdSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof contactIdSchema>;
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/contacts/${input.id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(`/tenant/{tenant}/contacts/${input.id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_contacts_delete",
     domain: "crm",
     operation: "delete",
     description: "Delete a contact",
     schema: contactIdSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof contactIdSchema>;
-
-      try {
-        await client.delete(`/tenant/{tenant}/contacts/${input.id}`);
-        return toolResult({
-          success: true,
-          message: "Contact deleted successfully",
-        });
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    request: async (input) => {
+      await client.delete(`/tenant/{tenant}/contacts/${input.id}`);
+      return {
+        success: true,
+        message: "Contact deleted successfully",
+      };
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_contacts_replace",
     domain: "crm",
     operation: "write",
     description: "Replace a contact",
     schema: contactReplaceSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof contactReplaceSchema>;
-
-      try {
-        const data = await client.put(`/tenant/{tenant}/contacts/${input.id}`, input.body);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.put(`/tenant/{tenant}/contacts/${input.id}`, input.body),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_contacts_update",
     domain: "crm",
     operation: "write",
     description: "Patch a contact",
     schema: contactUpdateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof contactUpdateSchema>;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/contacts/${input.id}`,
-          buildParams({
-            referenceId: input.referenceId,
-            name: input.name,
-            title: input.title,
-            isArchived: input.isArchived,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(
+      `/tenant/{tenant}/contacts/${input.id}`,
+      buildParams({
+        referenceId: input.referenceId,
+        name: input.name,
+        title: input.title,
+        isArchived: input.isArchived,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_contacts_create",
     domain: "crm",
     operation: "write",
     description: "Create a contact",
     schema: contactsCreateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof contactsCreateSchema>;
-
-      try {
-        const data = await client.post(
-          "/tenant/{tenant}/contacts",
-          buildParams({
-            referenceId: input.referenceId,
-            name: input.name,
-            title: input.title,
-            isArchived: input.isArchived,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post(
+      "/tenant/{tenant}/contacts",
+      buildParams({
+        referenceId: input.referenceId,
+        name: input.name,
+        title: input.title,
+        isArchived: input.isArchived,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_contacts_by_relationship_list",
     domain: "crm",
     operation: "read",
     description: "Search contact records associated with a known relationship ID, with optional identity, archive, and date filters. Returns one page; use crm_contact_relationships_list to inspect the links owned by one known contact.",
     schema: contactsByRelationshipListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof contactsByRelationshipListSchema>;
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/contacts/relationships/${input.relationshipId}`,
-          buildParams({
-            name: input.name,
-            title: input.title,
-            referenceId: input.referenceId,
-            isArchived: input.isArchived,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            sort: input.sort,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      `/tenant/{tenant}/contacts/relationships/${input.relationshipId}`,
+      buildParams({
+        name: input.name,
+        title: input.title,
+        referenceId: input.referenceId,
+        isArchived: input.isArchived,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_contacts_list",
     domain: "crm",
     operation: "read",
     description: "Search CRM contacts by name, title, reference ID, archive status, or date ranges. Returns one page; use crm_contacts_get for a known UUID.",
     schema: contactListFiltersSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof contactListFiltersSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/contacts",
-          buildParams({
-            name: input.name,
-            title: input.title,
-            referenceId: input.referenceId,
-            isArchived: input.isArchived,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            sort: input.sort,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/contacts",
+      buildParams({
+        name: input.name,
+        title: input.title,
+        referenceId: input.referenceId,
+        isArchived: input.isArchived,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_contact_relationships_delete",
     domain: "crm",
     operation: "delete",
     description: "Delete a contact relationship",
     schema: contactRelationshipPathSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof contactRelationshipPathSchema>;
-
-      try {
-        const encodedTypeSlug = encodeURIComponent(input.typeSlug);
-        await client.delete(
-          `/tenant/{tenant}/contacts/${input.contactId}/relationships/${input.relatedEntityId}/${encodedTypeSlug}`,
-        );
-
-        return toolResult({
-          success: true,
-          message: "Contact relationship deleted successfully",
-        });
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    request: async (input) => {
+      const encodedTypeSlug = encodeURIComponent(input.typeSlug);
+      await client.delete(
+        `/tenant/{tenant}/contacts/${input.contactId}/relationships/${input.relatedEntityId}/${encodedTypeSlug}`,
+      );
+      return {
+        success: true,
+        message: "Contact relationship deleted successfully",
+      };
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_contact_relationships_create",
     domain: "crm",
     operation: "write",
     description: "Create a contact relationship",
     schema: contactRelationshipPathSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof contactRelationshipPathSchema>;
-
-      try {
-        const encodedTypeSlug = encodeURIComponent(input.typeSlug);
-        const data = await client.post(
-          `/tenant/{tenant}/contacts/${input.contactId}/relationships/${input.relatedEntityId}/${encodedTypeSlug}`,
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    request: (input) => {
+      const encodedTypeSlug = encodeURIComponent(input.typeSlug);
+      return client.post(
+        `/tenant/{tenant}/contacts/${input.contactId}/relationships/${input.relatedEntityId}/${encodedTypeSlug}`,
+      );
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "crm_contact_relationships_list",
     domain: "crm",
     operation: "read",
     description: "List one page of contact-to-entity relationship records for a known contact UUID, optionally filtered by related entity, type slug, type name, or creation time. Use crm_contacts_by_relationship_list for contacts associated with a known relationship ID.",
     schema: contactRelationshipListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof contactRelationshipListSchema>;
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/contacts/${input.contactId}/relationships`,
-          buildParams({
-            relatedEntityId: input.relatedEntityId,
-            typeSlug: input.typeSlug,
-            typeName: input.typeName,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            sort: input.sort,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      `/tenant/{tenant}/contacts/${input.contactId}/relationships`,
+      buildParams({
+        relatedEntityId: input.relatedEntityId,
+        typeSlug: input.typeSlug,
+        typeName: input.typeName,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        sort: input.sort,
+      }),
+    ),
   });
 }

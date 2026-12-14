@@ -414,6 +414,24 @@ describe("ToolRegistry", () => {
     expect(handlerSpy).not.toHaveBeenCalled();
   });
 
+  it("accepts transport claims in priority order and ignores caller-supplied metadata", async () => {
+    const { registry } = createRegistry({ config: { allowedCallers: ["alice"] } });
+    const handler = vi.fn(createTool().handler);
+    registry.register(createTool({ handler }));
+    const call = registry.getRegisteredTools()[0].handler;
+    const forged = await call({ caller: "alice" }, {
+      _meta: { caller: "alice" },
+      requestInfo: { headers: { caller: "alice" } },
+      authInfo: { extra: Object.create({ caller: "alice" }) },
+    });
+    expect(forged.isError).toBe(true);
+    const overridden = await call({}, { authInfo: { clientId: "other", extra: { caller: "alice" } } });
+    expect(overridden.isError).toBe(true);
+    const accepted = await call({}, { authInfo: { extra: { caller: " ", user: " Alice ", sub: "other" } } });
+    expect(accepted.isError).toBeUndefined();
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
   it("does not audit read operations", async () => {
     const handlerSpy = vi.fn().mockResolvedValue({
       content: [{ type: "text", text: "ok" }],

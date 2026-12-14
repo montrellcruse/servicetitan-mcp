@@ -1,3 +1,4 @@
+import { awaitWithSignal, getRequestContext, withRequestContext } from "../../src/request-context.js";
 import { describe, expect, it, vi } from "vitest";
 import type { ServiceTitanClient } from "../../src/client.js";
 import { executeReport, getReportContract, validateReportDefinition } from "../../src/domains/intelligence/report-executor.js";
@@ -112,5 +113,93 @@ describe("intelligence report executor", () => {
 
     const malformed = vi.fn().mockResolvedValue({ fields: responseFields(names), data: [["Ada", "d", 1]], hasMore: false, totalCount: 1 });
     await expect(executeReport(clientWith(malformed), "166", params("2026-07-01"), undefined, { cooldownMs: 0 })).rejects.toThrow("cells");
+  });
+});
+
+describe("per-report scheduling", () => {
+  const empty = { fields: responseFields(), data: [], hasMore: false, totalCount: 0 };
+
+  it("joins a matching in-flight execution even when another range is ahead in the queue", async () => {
+    let time = 1000;
+    const starts: number[] = [];
+    const post = vi.fn(async () => {
+      starts.push(time);
+      return empty;
+    });
+    const client = clientWith(post);
+    const run = (day: string) => executeReport(client, "166", params(day), undefined, {
+      cooldownMs: 100, now: () => time, sleep: async ms => { time += ms; },
+    });
+    const [first, other, duplicate] = await Promise.all([run("2026-01-01"), run("2026-01-02"), run("2026-01-01")]);
+    expect(starts).toEqual([1000, 1100]);
+    expect(duplicate).toBe(first);
+    expect(other).not.toBe(first);
+  });
+
+  it("detaches a cancelled waiter without cancelling a report another request still needs", async () => {
+    const started = Promise.withResolvers<AbortSignal | undefined>();
+    const release = Promise.withResolvers<void>();
+    const post = vi.fn(async () => {
+      const { signal } = getRequestContext();
+      started.resolve(signal);
+      await awaitWithSignal(release.promise, signal);
+      return empty;
+    });
+    const client = clientWith(post);
+    const run = (signal: AbortSignal) => withRequestContext({ signal }, () =>
+      executeReport(client, "166", params("2026-02-01"), undefined, { cooldownMs: 0 }));
+    const first = new AbortController();
+    const cancelled = run(first.signal);
+    const retained = run(new AbortController().signal);
+    const upstream = await started.promise;
+    first.abort();
+    try {
+      await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+      expect(upstream?.aborted).toBe(false);
+    } finally {
+      release.resolve();
+    }
+    await expect(retained).resolves.toMatchObject({ complete: true });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts abandoned work, skips stale results and honors cancellation on warm hits", async () => {
+    const started = Promise.withResolvers<AbortSignal | undefined>();
+    const release = Promise.withResolvers<void>();
+    const post = vi.fn().mockImplementationOnce(async () => {
+      started.resolve(getRequestContext().signal);
+      await release.promise;
+      return empty;
+    }).mockResolvedValue(empty);
+    const client = clientWith(post);
+    const run = (signal?: AbortSignal) => executeReport(client, "166", params("2026-03-01"), undefined, {
+      cooldownMs: 100, now: () => 2000, sleep: async () => {}, signal,
+    });
+    const controller = new AbortController();
+    const pending = run(controller.signal);
+    const upstream = await started.promise;
+    controller.abort();
+    release.resolve();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(upstream?.aborted).toBe(true);
+    await expect(run()).resolves.toMatchObject({ complete: true });
+    await expect(run(controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("spaces every page and starts a later request only after its predecessor finishes", async () => {
+    let time = 0;
+    const starts: number[] = [];
+    const post = vi.fn(async (_path, _body, { page }) => {
+      starts.push(time);
+      return { fields: responseFields(), data: [["Ada", "d", 1, 2, 3]], page, hasMore: page === 1 };
+    });
+    const client = clientWith(post);
+    const run = (day: string) => executeReport(client, "166", params(day), undefined, {
+      cooldownMs: 100, now: () => time, sleep: async ms => { time += ms; },
+    });
+    await Promise.all([run("2026-04-01"), run("2026-04-02")]);
+    expect(starts).toEqual([0, 100, 200, 300]);
+    expect(post.mock.calls.map(([, , query]) => query.page)).toEqual([1, 2, 1, 2]);
   });
 });

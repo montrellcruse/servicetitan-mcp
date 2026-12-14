@@ -1,15 +1,13 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 import { categoryPayloadSchema } from "./schemas.js";
 
@@ -27,8 +25,9 @@ const categoryListSchema = dateFilterParams(
 );
 
 const categoryUpdateSchema = categoryPayloadSchema.partial().describe("Category update payload");
-export function registerCategoryTools(client: ServiceTitanClient, registry: ToolRegistry): void {
-  registry.register({
+
+export function registerCategoryTools(client: ServiceTitanClient, registry: ToolRegistrar): void {
+  registerApiTool(registry, {
     name: "pricebook_categories_create",
     domain: "pricebook",
     operation: "write",
@@ -36,19 +35,10 @@ export function registerCategoryTools(client: ServiceTitanClient, registry: Tool
     schema: {
       body: categoryPayloadSchema.describe("Category create payload"),
     },
-    handler: async (params) => {
-      const { body } = params as { body: z.infer<typeof categoryPayloadSchema> };
-
-      try {
-        const data = await client.post(`/tenant/{tenant}/categories`, buildParams(body));
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ body }) => client.post(`/tenant/{tenant}/categories`, buildParams(body)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "pricebook_categories_get",
     domain: "pricebook",
     operation: "read",
@@ -56,37 +46,19 @@ export function registerCategoryTools(client: ServiceTitanClient, registry: Tool
     schema: {
       id: z.number().int().describe("Category ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/categories/${id}`);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id }) => client.get(`/tenant/{tenant}/categories/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "pricebook_categories_list",
     domain: "pricebook",
     operation: "read",
     description: "List one requested page of pricebook categories using category type, active state, and created or modified timestamps. Use pricebook_categories_get for one known category ID; use the service, material, or equipment list tool for sellable items.",
     schema: categoryListSchema.shape,
-    handler: async (params) => {
-      const query = buildParams(params as Record<string, unknown>);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/categories`, query);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(`/tenant/{tenant}/categories`, buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "pricebook_categories_update",
     domain: "pricebook",
     operation: "write",
@@ -95,22 +67,10 @@ export function registerCategoryTools(client: ServiceTitanClient, registry: Tool
       id: z.number().int().describe("Category ID"),
       body: categoryUpdateSchema,
     },
-    handler: async (params) => {
-      const { id, body } = params as {
-        id: number;
-        body: z.infer<typeof categoryUpdateSchema>;
-      };
-
-      try {
-        const data = await client.patch(`/tenant/{tenant}/categories/${id}`, buildParams(body));
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id, body }) => client.patch(`/tenant/{tenant}/categories/${id}`, buildParams(body)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "pricebook_categories_delete",
     domain: "pricebook",
     operation: "delete",
@@ -118,15 +78,9 @@ export function registerCategoryTools(client: ServiceTitanClient, registry: Tool
     schema: {
       id: z.number().int().describe("Category ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        await client.delete(`/tenant/{tenant}/categories/${id}`);
-        return toolResult({ success: true, message: "Category deleted successfully." });
-      } catch (error) {
-        return toolError(error);
-      }
+    request: async ({ id }) => {
+      await client.delete(`/tenant/{tenant}/categories/${id}`);
+      return { success: true, message: "Category deleted successfully." };
     },
   });
 }

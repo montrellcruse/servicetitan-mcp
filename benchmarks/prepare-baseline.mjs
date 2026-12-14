@@ -5,8 +5,11 @@ import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 
 const source = resolve(process.argv[2] ?? '.');
-const revision = 'f6becd5';
-const root = await mkdtemp(join(tmpdir(), 'st-benchmark-v2-'));
+const ref = process.argv[3] ?? 'f6becd5';
+const revision = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], {
+  cwd: source, encoding: 'utf8',
+}).trim();
+const root = await mkdtemp(join(tmpdir(), 'st-benchmark-'));
 const archive = join(root, 'baseline.tar');
 await writeFile(archive, execFileSync('git', ['archive', revision], { cwd: source, maxBuffer: 32 * 1024 * 1024 }));
 execFileSync('tar', ['-xf', archive, '-C', root]);

@@ -1,15 +1,14 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
+  optionalBody,
 } from "../../utils.js";
 
 const jobStatusSchema = z.enum([
@@ -313,571 +312,315 @@ const jobSplitsByJobsListSchema = paginationParams(
     }),
   ),
 );
+
 export function registerDispatchJobTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_create_attachment",
     domain: "dispatch",
     operation: "write",
     description: "Attach a file to a job",
-    schema: jobAttachmentCreateSchema.shape,
-    handler: async (params) => {
-      const input = jobAttachmentCreateSchema.parse(params);
-
-      try {
-        const data = await client.post(`/forms/v2/tenant/{tenant}/jobs/${input.id}/attachments`, {
-          file: input.file,
-          fileName: input.fileName,
-          contentType: input.contentType,
-        });
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobAttachmentCreateSchema,
+    request: (input) => client.post(`/forms/v2/tenant/{tenant}/jobs/${input.id}/attachments`, {
+      file: input.file,
+      fileName: input.fileName,
+      contentType: input.contentType,
+    }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_get_attachment",
     domain: "dispatch",
     operation: "read",
     description: "Retrieve one job-attachment resource from Forms v2 by attachment ID. Use dispatch_jobs_list_attachments to browse attachment metadata for a known job when the attachment ID is unknown.",
-    schema: jobAttachmentIdSchema.shape,
-    handler: async (params) => {
-      const input = jobAttachmentIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/forms/v2/tenant/{tenant}/jobs/attachment/${input.id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobAttachmentIdSchema,
+    request: (input) => client.get(`/forms/v2/tenant/{tenant}/jobs/attachment/${input.id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_list_attachments",
     domain: "dispatch",
     operation: "read",
     description: "List one page of attachments for a known job, optionally filtered by creation time and sorted. Returned records identify files attached to that job.",
-    schema: jobAttachmentListSchema.shape,
-    handler: async (params) => {
-      const input = jobAttachmentListSchema.parse(params);
-      const { jobId, ...query } = input;
-
-      try {
-        const data = await client.get(
-          `/forms/v2/tenant/{tenant}/jobs/${jobId}/attachments`,
-          buildParams(query),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobAttachmentListSchema,
+    request: ({ jobId, ...query }) => client.get(
+      `/forms/v2/tenant/{tenant}/jobs/${jobId}/attachments`,
+      buildParams(query),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_call_reasons_list",
     domain: "dispatch",
     operation: "read",
     description: "List one page of dispatch call-reason catalog entries, filtered by active state or created and modified ranges. Use these IDs when a workflow requires a call reason.",
-    schema: reasonListSchema.shape,
-    handler: async (params) => {
-      const input = reasonListSchema.parse(params);
-
-      try {
-        const data = await client.get("/tenant/{tenant}/call-reasons", buildParams(input));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: reasonListSchema,
+    request: (input) => client.get("/tenant/{tenant}/call-reasons", buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_job_cancel_reasons_list",
     domain: "dispatch",
     operation: "read",
     description: "Browse the paginated job-cancellation-reason catalog using active and date filters. Use dispatch_jobs_cancel_reasons_list instead only to look up a supplied set of known reason IDs.",
-    schema: reasonListSchema.shape,
-    handler: async (params) => {
-      const input = reasonListSchema.parse(params);
-
-      try {
-        const data = await client.get("/tenant/{tenant}/job-cancel-reasons", buildParams(input));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: reasonListSchema,
+    request: (input) => client.get("/tenant/{tenant}/job-cancel-reasons", buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_job_hold_reasons_list",
     domain: "dispatch",
     operation: "read",
     description: "List one page of job-hold-reason catalog entries, filtered by active state or created and modified ranges. Returned records provide reason IDs and metadata used when placing a job on hold; they are distinct from cancellation reasons.",
-    schema: reasonListSchema.shape,
-    handler: async (params) => {
-      const input = reasonListSchema.parse(params);
-
-      try {
-        const data = await client.get("/tenant/{tenant}/job-hold-reasons", buildParams(input));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: reasonListSchema,
+    request: (input) => client.get("/tenant/{tenant}/job-hold-reasons", buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_get",
     domain: "dispatch",
     operation: "read",
     description: "Retrieve one job record by ID, optionally scoped to an external-data application. Returns the current ServiceTitan job data; use dispatch_jobs_list to search by customer, location, status, dates, or other filters.",
-    schema: jobGetSchema.shape,
-    handler: async (params) => {
-      const input = jobGetSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/jobs/${input.id}`,
-          buildParams({
-            externalDataApplicationGuid: input.externalDataApplicationGuid,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobGetSchema,
+    request: (input) => client.get(
+      `/tenant/{tenant}/jobs/${input.id}`,
+      buildParams({
+        externalDataApplicationGuid: input.externalDataApplicationGuid,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_list",
     domain: "dispatch",
     operation: "read",
     description: "Search jobs by IDs, number, customer, location, project, status, appointments, equipment, tags, dates, or other supported filters. Returns one page; use dispatch_jobs_get for a known job ID.",
-    schema: jobsListSchema.shape,
-    handler: async (params) => {
-      const input = jobsListSchema.parse(params);
-
-      try {
-        const data = await client.get("/tenant/{tenant}/jobs", buildParams(input));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobsListSchema,
+    request: (input) => client.get("/tenant/{tenant}/jobs", buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_equipment_get",
     domain: "dispatch",
     operation: "read",
     description: "Retrieve the installed-equipment ID collection attached to a known job as one unpaged response. Use dispatch_installed_equipment_get or list to fetch the equipment records themselves.",
-    schema: jobIdSchema.shape,
-    handler: async (params) => {
-      const input = jobIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/jobs/${input.id}/equipment`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobIdSchema,
+    request: (input) => client.get(`/tenant/{tenant}/jobs/${input.id}/equipment`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_equipment_attach",
     domain: "dispatch",
     operation: "write",
     description: "Attach installed equipment to a job",
-    schema: jobEquipmentBulkSchema.shape,
-    handler: async (params) => {
-      const input = jobEquipmentBulkSchema.parse(params);
-
-      try {
-        const data = await client.post(`/tenant/{tenant}/jobs/${input.id}/equipment`, {
-          equipmentIds: input.equipmentIds,
-        });
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobEquipmentBulkSchema,
+    request: (input) => client.post(`/tenant/{tenant}/jobs/${input.id}/equipment`, {
+      equipmentIds: input.equipmentIds,
+    }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_equipment_detach_bulk",
     domain: "dispatch",
     operation: "delete",
     description: "Detach one or more installed equipment IDs from a job. Requires confirm: true.",
-    schema: jobEquipmentBulkSchema.shape,
-    handler: async (params) => {
-      const input = jobEquipmentBulkSchema.parse(params);
-
-      try {
-        const data = await client.deleteWithBody(
-          `/tenant/{tenant}/jobs/${input.id}/equipment`,
-          {
-            equipmentIds: input.equipmentIds,
-          },
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobEquipmentBulkSchema,
+    request: (input) => client.deleteWithBody(
+      `/tenant/{tenant}/jobs/${input.id}/equipment`,
+      {
+        equipmentIds: input.equipmentIds,
+      },
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_equipment_detach",
     domain: "dispatch",
     operation: "delete",
     description: "Detach a single installed equipment item from a job. Requires confirm: true.",
-    schema: jobEquipmentDetachSchema.shape,
-    handler: async (params) => {
-      const input = jobEquipmentDetachSchema.parse(params);
-
-      try {
-        const data = await client.delete(
-          `/tenant/{tenant}/jobs/${input.id}/equipment/${input.equipmentId}`,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobEquipmentDetachSchema,
+    request: (input) => client.delete(
+      `/tenant/{tenant}/jobs/${input.id}/equipment/${input.equipmentId}`,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_create",
     domain: "dispatch",
     operation: "write",
     description: "Create a job",
-    schema: jobCreateSchema.shape,
-    handler: async (params) => {
-      const input = jobCreateSchema.parse(params);
-
-      try {
-        const payload = buildParams(input);
-        const data = await client.post(
-          "/tenant/{tenant}/jobs",
-          Object.keys(payload).length > 0 ? payload : undefined,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobCreateSchema,
+    request: (input) => client.post(
+      "/tenant/{tenant}/jobs",
+      optionalBody(input),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_update",
     domain: "dispatch",
     operation: "write",
     description: "Update a job",
-    schema: jobUpdateSchema.shape,
-    handler: async (params) => {
-      const input = jobUpdateSchema.parse(params);
-      const { id, ...body } = input;
-
-      try {
-        const payload = buildParams(body);
-        const data = await client.patch(
-          `/tenant/{tenant}/jobs/${id}`,
-          Object.keys(payload).length > 0 ? payload : undefined,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobUpdateSchema,
+    request: ({ id, ...body }) => client.patch(
+      `/tenant/{tenant}/jobs/${id}`,
+      optionalBody(body),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_cancel",
     domain: "dispatch",
     operation: "write",
     description: "Cancel a job",
-    schema: {
+    schema: z.object({
       ...jobIdSchema.shape,
       reasonId: z.number().int().describe("Job cancellation reason ID"),
       memo: z.string().describe("Job cancellation memo"),
-    },
-    handler: async (params) => {
-      const input = jobIdSchema.extend({ reasonId: z.number().int(), memo: z.string() }).parse(params);
-
-      try {
-        const data = await client.put(`/tenant/{tenant}/jobs/${input.id}/cancel`, { reasonId: input.reasonId, memo: input.memo });
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    }),
+    request: (input) => client.put(`/tenant/{tenant}/jobs/${input.id}/cancel`, { reasonId: input.reasonId, memo: input.memo }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_remove_cancellation",
     domain: "dispatch",
     operation: "write",
     description: "Remove cancellation from a job",
-    schema: jobIdSchema.shape,
-    handler: async (params) => {
-      const input = jobIdSchema.parse(params);
-
-      try {
-        const data = await client.put(`/tenant/{tenant}/jobs/${input.id}/remove-cancellation`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobIdSchema,
+    request: (input) => client.put(`/tenant/{tenant}/jobs/${input.id}/remove-cancellation`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_hold",
     domain: "dispatch",
     operation: "write",
     description: "Put a job on hold",
-    schema: jobIdSchema.shape,
-    handler: async (params) => {
-      const input = jobIdSchema.parse(params);
-
-      try {
-        const data = await client.put(`/tenant/{tenant}/jobs/${input.id}/hold`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobIdSchema,
+    request: (input) => client.put(`/tenant/{tenant}/jobs/${input.id}/hold`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_complete",
     domain: "dispatch",
     operation: "write",
     description: "Complete a job",
-    schema: jobIdSchema.shape,
-    handler: async (params) => {
-      const input = jobIdSchema.parse(params);
-
-      try {
-        const data = await client.put(`/tenant/{tenant}/jobs/${input.id}/complete`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobIdSchema,
+    request: (input) => client.put(`/tenant/{tenant}/jobs/${input.id}/complete`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_notes_list",
     domain: "dispatch",
     operation: "read",
     description: "List one page of notes attached to a known job. Requires the job ID; this endpoint has pagination controls but no note-content filters.",
-    schema: jobNotesListSchema.shape,
-    handler: async (params) => {
-      const input = jobNotesListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/jobs/${input.id}/notes`,
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobNotesListSchema,
+    request: (input) => client.get(
+      `/tenant/{tenant}/jobs/${input.id}/notes`,
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_notes_create",
     domain: "dispatch",
     operation: "write",
     description: "Create a note for a job",
-    schema: jobCreateNoteSchema.shape,
-    handler: async (params) => {
-      const input = jobCreateNoteSchema.parse(params);
-
-      try {
-        const data = await client.post(`/tenant/{tenant}/jobs/${input.id}/notes`, {
-          text: input.text,
-        });
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobCreateNoteSchema,
+    request: (input) => client.post(`/tenant/{tenant}/jobs/${input.id}/notes`, {
+      text: input.text,
+    }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_cancel_reasons_list",
     domain: "dispatch",
     operation: "read",
     description: "Look up job cancellation reasons for a supplied list of known IDs. This non-paginated Jobs endpoint is distinct from dispatch_job_cancel_reasons_list, which browses and filters the reason catalog.",
-    schema: jobsCancelReasonsSchema.shape,
-    handler: async (params) => {
-      const input = jobsCancelReasonsSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/jobs/cancel-reasons",
-          buildParams({ ids: input.ids }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobsCancelReasonsSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/jobs/cancel-reasons",
+      buildParams({ ids: input.ids }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_history_get",
     domain: "dispatch",
     operation: "read",
     description: "Retrieve the history response for a known job ID as one unpaged audit resource. Use dispatch_jobs_get for the current job record rather than its historical changes.",
-    schema: jobIdSchema.shape,
-    handler: async (params) => {
-      const input = jobIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/jobs/${input.id}/history`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobIdSchema,
+    request: (input) => client.get(`/tenant/{tenant}/jobs/${input.id}/history`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_messages_create",
     domain: "dispatch",
     operation: "write",
     description: "Create a message for a job",
-    schema: jobCreateMessageSchema.shape,
-    handler: async (params) => {
-      const input = jobCreateMessageSchema.parse(params);
-
-      try {
-        const data = await client.post(`/tenant/{tenant}/jobs/${input.id}/messages`, {
-          message: input.message,
-        });
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobCreateMessageSchema,
+    request: (input) => client.post(`/tenant/{tenant}/jobs/${input.id}/messages`, {
+      message: input.message,
+    }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_canceled_logs_list",
     domain: "dispatch",
     operation: "read",
     description: "List one page of cancellation log entries for a known job ID. Use this for cancellation audit details rather than the current job or cancellation-reason catalog.",
-    schema: jobCanceledLogsListSchema.shape,
-    handler: async (params) => {
-      const input = jobCanceledLogsListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/jobs/${input.id}/canceled-log`,
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobCanceledLogsListSchema,
+    request: (input) => client.get(
+      `/tenant/{tenant}/jobs/${input.id}/canceled-log`,
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_booked_log_get",
     domain: "dispatch",
     operation: "read",
     description: "Retrieve booking-log details for a known job ID as one unpaged audit resource. Use dispatch_jobs_get for the current job record rather than its booking audit data.",
-    schema: jobIdSchema.shape,
-    handler: async (params) => {
-      const input = jobIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/jobs/${input.id}/booked-log`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobIdSchema,
+    request: (input) => client.get(`/tenant/{tenant}/jobs/${input.id}/booked-log`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_jobs_custom_field_types_list",
     domain: "dispatch",
     operation: "read",
     description: "List one page of custom-field type definitions available to jobs, with created and modified date filters. This returns field metadata, not values for one job.",
-    schema: jobCustomFieldTypesSchema.shape,
-    handler: async (params) => {
-      const input = jobCustomFieldTypesSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/jobs/custom-fields",
-          buildParams(input),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobCustomFieldTypesSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/jobs/custom-fields",
+      buildParams(input),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_job_splits_list",
     domain: "dispatch",
     operation: "read",
     description: "List one page of split records for a single required job ID, with activity and date filters. Use dispatch_job_splits_by_jobs_list to query splits across multiple jobs.",
-    schema: jobSplitsListSchema.shape,
-    handler: async (params) => {
-      const input = jobSplitsListSchema.parse(params);
-      const { jobId, ...query } = input;
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/jobs/${jobId}/splits`, buildParams(query));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobSplitsListSchema,
+    request: ({ jobId, ...query }) => client.get(`/tenant/{tenant}/jobs/${jobId}/splits`, buildParams(query)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_job_splits_by_jobs_list",
     domain: "dispatch",
     operation: "read",
     description: "Search one page of job-split records across supplied job IDs, with activity and date filters. Use dispatch_job_splits_list when working with one job-scoped route.",
-    schema: jobSplitsByJobsListSchema.shape,
-    handler: async (params) => {
-      const input = jobSplitsByJobsListSchema.parse(params);
-
-      try {
-        const data = await client.get("/tenant/{tenant}/jobs/splits", buildParams(input));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: jobSplitsByJobsListSchema,
+    request: (input) => client.get("/tenant/{tenant}/jobs/splits", buildParams(input)),
   });
 }

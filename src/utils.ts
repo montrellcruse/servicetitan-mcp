@@ -88,3 +88,9 @@ export function buildParams(obj: Record<string, unknown>): Record<string, unknow
     Object.entries(obj).filter(([, value]) => value !== undefined && value !== null),
   );
 }
+
+/** Some write endpoints distinguish an omitted body from an empty object. */
+export function optionalBody(input: Record<string, unknown>): Record<string, unknown> | undefined {
+  const body = buildParams(input);
+  return Object.keys(body).length ? body : undefined;
+}

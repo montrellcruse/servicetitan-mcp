@@ -1,16 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import {
-  activeFilterParam,
-  buildParams,
-  dateFilterParams,
-  paginationParams,
-  sortParam,
-  toolError,
-  toolResult,
-} from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { activeFilterParam, buildParams, dateFilterParams, paginationParams } from "../../utils.js";
 
 const safePathSegmentSchema = z
   .string()
@@ -88,10 +80,6 @@ const reviewsListSchema = paginationParams(
   }),
 );
 
-const schedulerIdSchema = z.object({
-  id: safePathSegmentSchema.describe("Scheduler ID"),
-});
-
 const schedulerPerformanceSchema = z.object({
   id: safePathSegmentSchema.describe("Scheduler ID"),
   sessionCreatedOnOrAfter: z
@@ -114,41 +102,33 @@ const schedulerSessionsListSchema = dateFilterParams(
     }),
   ),
 );
+
 function toCsv<T>(items: T[] | undefined): string | undefined {
   return items && items.length > 0 ? items.join(",") : undefined;
 }
 
 function registerAttributionCreateTool(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
   options: {
     name: string;
     description: string;
     path: string;
   },
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: options.name,
     domain: "marketing",
     operation: "write",
     description: options.description,
     schema: attributionCreateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof attributionCreateSchema>;
-
-      try {
-        const data = await client.post(options.path, input.payload);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post(options.path, input.payload),
   });
 }
 
 export function registerMarketingAttributionTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
   registerAttributionCreateTool(client, registry, {
     name: "marketing_external_call_attributions_create",
@@ -174,232 +154,159 @@ export function registerMarketingAttributionTools(
     path: "/tenant/{tenant}/web-lead-form-attributions",
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_attributed_leads_get",
     domain: "marketing",
     operation: "read",
     description: "Search attributed leads within a required UTC time window, optionally filtered by lead type. Returns one page of leads linked to marketing attribution activity.",
     schema: attributedLeadsListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof attributedLeadsListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/attributed-leads",
-          buildParams({
-            fromUtc: input.fromUtc,
-            toUtc: input.toUtc,
-            leadType: input.leadType,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/attributed-leads",
+      buildParams({
+        fromUtc: input.fromUtc,
+        toUtc: input.toUtc,
+        leadType: input.leadType,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_client_side_data_get",
     domain: "marketing",
     operation: "read",
     description: "Retrieve tenant task reference data: employees, business units, priorities, statuses, types, sources, and resolutions. This Task Management client-side-data operation returns one unpaged response with no inputs; use it to populate task filters or forms, not for marketing analytics.",
     schema: {},
-    handler: async () => {
-      try {
-        const data = await client.get("/tenant/{tenant}/data");
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: () => client.get("/tenant/{tenant}/data"),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_client_specific_pricing_get_all_rate_sheets",
     domain: "marketing",
     operation: "read",
     description: "Search client-specific pricing rate sheets by IDs, search term, or active state. Returns one page of pricing definitions; despite the legacy name, pagination still applies. Use the rate-sheet ID from this result when updating a sheet.",
     schema: clientSpecificPricingListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof clientSpecificPricingListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/clientspecificpricing",
-          buildParams({
-            ids: input.ids,
-            searchTerm: input.searchTerm,
-            active: input.active,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/clientspecificpricing",
+      buildParams({
+        ids: input.ids,
+        searchTerm: input.searchTerm,
+        active: input.active,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_client_specific_pricing_update_rate_sheet",
     domain: "marketing",
     operation: "write",
     description: "Update a client-specific pricing rate sheet",
     schema: clientSpecificPricingUpdateSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof clientSpecificPricingUpdateSchema>;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/clientspecificpricing/${input.rateSheetId}`,
-          input.payload,
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.patch(
+      `/tenant/{tenant}/clientspecificpricing/${input.rateSheetId}`,
+      input.payload,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_reviews",
     domain: "marketing",
     operation: "read",
     description: "Search customer review records by text, rating, source, response type, review status, location, technician, campaign, and date ranges. Returns one page; use inclusion flags when reviews missing those associations must remain in the result.",
     schema: reviewsListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof reviewsListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/reviews",
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            search: input.search,
-            reportType: input.reportType,
-            sort: input.sort,
-            createdOnOrAfter: input.createdOnOrAfter,
-            createdBefore: input.createdBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            fromDate: input.fromDate,
-            toDate: input.toDate,
-            responseTypes: toCsv(input.responseTypes),
-            locationIds: toCsv(input.locationIds),
-            sources: toCsv(input.sources),
-            reviewStatuses: toCsv(input.reviewStatuses),
-            technicianIds: toCsv(input.technicianIds),
-            campaignIds: toCsv(input.campaignIds),
-            fromRating: input.fromRating,
-            toRating: input.toRating,
-            includeReviewsWithoutLocation: input.includeReviewsWithoutLocation,
-            includeReviewsWithoutCampaign: input.includeReviewsWithoutCampaign,
-            includeReviewsWithoutTechnician: input.includeReviewsWithoutTechnician,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/reviews",
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        search: input.search,
+        reportType: input.reportType,
+        sort: input.sort,
+        createdOnOrAfter: input.createdOnOrAfter,
+        createdBefore: input.createdBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        fromDate: input.fromDate,
+        toDate: input.toDate,
+        responseTypes: toCsv(input.responseTypes),
+        locationIds: toCsv(input.locationIds),
+        sources: toCsv(input.sources),
+        reviewStatuses: toCsv(input.reviewStatuses),
+        technicianIds: toCsv(input.technicianIds),
+        campaignIds: toCsv(input.campaignIds),
+        fromRating: input.fromRating,
+        toRating: input.toRating,
+        includeReviewsWithoutLocation: input.includeReviewsWithoutLocation,
+        includeReviewsWithoutCampaign: input.includeReviewsWithoutCampaign,
+        includeReviewsWithoutTechnician: input.includeReviewsWithoutTechnician,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_scheduler_schedulers",
     domain: "marketing",
     operation: "read",
     description: "List one page of marketing scheduler records, optionally filtered by created or modified timestamps. Use marketing_scheduler_scheduler_performance for metrics about one known scheduler.",
     schema: schedulerListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof schedulerListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/schedulers",
-          buildParams({
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get(
+      "/tenant/{tenant}/schedulers",
+      buildParams({
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_scheduler_scheduler_performance",
     domain: "marketing",
     operation: "read",
     description: "Retrieve one scheduler's performance metrics over a required session-created time window. Returns the scheduler performance response for that exact ID and period; use marketing_scheduler_schedulersessions for individual sessions.",
     schema: schedulerPerformanceSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof schedulerPerformanceSchema>;
-
-      try {
-        const encodedSchedulerId = encodeURIComponent(input.id);
-        const data = await client.get(
-          `/tenant/{tenant}/schedulers/${encodedSchedulerId}/performance`,
-          {
-            sessionCreatedOnOrAfter: input.sessionCreatedOnOrAfter,
-            sessionCreatedBefore: input.sessionCreatedBefore,
-          },
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    request: (input) => {
+      const encodedSchedulerId = encodeURIComponent(input.id);
+      return client.get(
+        `/tenant/{tenant}/schedulers/${encodedSchedulerId}/performance`,
+        {
+          sessionCreatedOnOrAfter: input.sessionCreatedOnOrAfter,
+          sessionCreatedBefore: input.sessionCreatedBefore,
+        },
+      );
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_scheduler_schedulersessions",
     domain: "marketing",
     operation: "read",
     description: "List one page of sessions for a known scheduler, optionally filtered by created or modified timestamps. Use scheduler performance when aggregated metrics are needed.",
     schema: schedulerSessionsListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof schedulerSessionsListSchema>;
-
-      try {
-        const encodedSchedulerId = encodeURIComponent(input.id);
-        const data = await client.get(
-          `/tenant/{tenant}/schedulers/${encodedSchedulerId}/sessions`,
-          buildParams({
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    request: (input) => {
+      const encodedSchedulerId = encodeURIComponent(input.id);
+      return client.get(
+        `/tenant/{tenant}/schedulers/${encodedSchedulerId}/sessions`,
+        buildParams({
+          createdBefore: input.createdBefore,
+          createdOnOrAfter: input.createdOnOrAfter,
+          modifiedBefore: input.modifiedBefore,
+          modifiedOnOrAfter: input.modifiedOnOrAfter,
+          page: input.page,
+          pageSize: input.pageSize,
+          includeTotal: input.includeTotal,
+        }),
+      );
     },
   });
 }

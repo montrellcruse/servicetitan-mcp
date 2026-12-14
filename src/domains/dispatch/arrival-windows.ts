@@ -1,20 +1,10 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { officialRequestSchema } from "../../contracts/index.js";
-import {
-  activeFilterParam,
-  buildParams,
-  paginationParams,
-  toolError,
-  toolResult,
-} from "../../utils.js";
+import { activeFilterParam, buildParams, paginationParams } from "../../utils.js";
 
-const hourRangeSchema = z.object({
-  fromHour: z.number().int().describe("Starting hour of availability block (0-23)"),
-  toHour: z.number().int().describe("Ending hour of availability block (0-23)"),
-});
 const arrivalWindowConfigurationSchema = officialRequestSchema("ArrivalWindows_UpdatedConfiguration") as z.ZodObject<z.ZodRawShape>;
 
 function withDescribedDateFilters<T extends z.ZodRawShape>(schema: z.ZodObject<T>) {
@@ -41,9 +31,9 @@ const arrivalWindowListSchema = paginationParams(
 
 export function registerDispatchArrivalWindowTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_arrival_windows_create",
     domain: "dispatch",
     operation: "write",
@@ -57,29 +47,15 @@ export function registerDispatchArrivalWindowTools(
         .describe("Business units that can use this arrival window"),
       active: z.boolean().describe("Whether the arrival window is active"),
     },
-    handler: async (params) => {
-      const { start, duration, businessUnitIds, active } = params as {
-        start: string;
-        duration: string;
-        businessUnitIds: number[];
-        active: boolean;
-      };
-
-      try {
-        const data = await client.post("/tenant/{tenant}/arrival-windows", {
-          start,
-          duration,
-          businessUnitIds,
-          active,
-        });
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ start, duration, businessUnitIds, active }) => client.post("/tenant/{tenant}/arrival-windows", {
+      start,
+      duration,
+      businessUnitIds,
+      active,
+    }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_arrival_windows_get",
     domain: "dispatch",
     operation: "read",
@@ -87,40 +63,22 @@ export function registerDispatchArrivalWindowTools(
     schema: {
       id: z.number().int().describe("Arrival window ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/arrival-windows/${id}`);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id }) => client.get(`/tenant/{tenant}/arrival-windows/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_arrival_windows_list",
     domain: "dispatch",
     operation: "read",
     description: "List one page of arrival-window definitions, optionally filtered by active state or creation time. Each record supplies a configured window and applicable business units; use dispatch_arrival_windows_get for a known ID.",
-    schema: arrivalWindowListSchema.shape,
-    handler: async (params) => {
-      const typed = arrivalWindowListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/arrival-windows",
-          buildParams(typed),
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    schema: arrivalWindowListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/arrival-windows",
+      buildParams(input),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_arrival_windows_activate",
     domain: "dispatch",
     operation: "write",
@@ -129,56 +87,31 @@ export function registerDispatchArrivalWindowTools(
       id: z.number().int().describe("Arrival window ID"),
       isActive: z.boolean().describe("Whether the arrival window is active"),
     },
-    handler: async (params) => {
-      const { id, isActive } = params as { id: number; isActive: boolean };
-
-      try {
-        const data = await client.put(`/tenant/{tenant}/arrival-windows/${id}/activated`, { isActive });
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id, isActive }) => client.put(`/tenant/{tenant}/arrival-windows/${id}/activated`, { isActive }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_arrival_window_configuration_get",
     domain: "dispatch",
     operation: "read",
     description: "Retrieve the tenant-wide arrival-window configuration as one unpaged response. It returns scheduling configuration rather than an individual window; use dispatch_arrival_windows_get or list for window definitions.",
     schema: {},
-    handler: async () => {
-      try {
-        const data = await client.get("/tenant/{tenant}/arrival-windows/configuration");
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: () => client.get("/tenant/{tenant}/arrival-windows/configuration"),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_arrival_window_configuration_update",
     domain: "dispatch",
     operation: "write",
     description: "Update arrival window configuration",
-    schema: arrivalWindowConfigurationSchema.shape,
-    handler: async (params) => {
-      const typed = arrivalWindowConfigurationSchema.parse(params);
-
-      try {
-        const data = await client.post(
-          "/tenant/{tenant}/arrival-windows/configuration",
-          buildParams(typed),
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    schema: arrivalWindowConfigurationSchema,
+    request: (input) => client.post(
+      "/tenant/{tenant}/arrival-windows/configuration",
+      buildParams(input),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_arrival_windows_update",
     domain: "dispatch",
     operation: "write",
@@ -193,24 +126,9 @@ export function registerDispatchArrivalWindowTools(
         .describe("Business units that can use this arrival window"),
       active: z.boolean().optional().describe("Whether the arrival window is active"),
     },
-    handler: async (params) => {
-      const { id, ...rest } = params as {
-        id: number;
-        start?: string;
-        duration?: string;
-        businessUnitIds?: number[];
-        active?: boolean;
-      };
-
-      try {
-        const data = await client.put(
-          `/tenant/{tenant}/arrival-windows/${id}`,
-          buildParams(rest),
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id, ...rest }) => client.put(
+      `/tenant/{tenant}/arrival-windows/${id}`,
+      buildParams(rest),
+    ),
   });
 }

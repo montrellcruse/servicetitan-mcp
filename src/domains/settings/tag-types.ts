@@ -1,15 +1,13 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 
 const externalDataEntrySchema = z
@@ -64,131 +62,81 @@ const tagTypeExportSchema = z.object({
     .optional()
     .describe("Prioritize recent changes in the export stream"),
 });
-export function registerTagTypeTools(client: ServiceTitanClient, registry: ToolRegistry): void {
-  registry.register({
+
+export function registerTagTypeTools(client: ServiceTitanClient, registry: ToolRegistrar): void {
+  registerApiTool(registry, {
     name: "settings_tag_types_get",
     domain: "settings",
     operation: "read",
     description: "Get a tag type by ID",
-    schema: tagTypeIdSchema.shape,
-    handler: async (params) => {
-      const { id } = tagTypeIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/tag-types/${id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: tagTypeIdSchema,
+    request: ({ id }) => client.get(`/tenant/{tenant}/tag-types/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "settings_tag_types_list",
     domain: "settings",
     operation: "read",
     description: "List one requested page of tag types with active-state, date, and sort controls. Use the export feed for incremental synchronization; this endpoint is for paginated browsing.",
-    schema: tagTypeListSchema.shape,
-    handler: async (params) => {
-      const input = tagTypeListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/tag-types",
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            active: input.active,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            sort: input.sort,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: tagTypeListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/tag-types",
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        active: input.active,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "settings_tag_types_create",
     domain: "settings",
     operation: "write",
     description: "Create a tag type",
-    schema: tagTypeCreateSchema.shape,
-    handler: async (params) => {
-      const input = tagTypeCreateSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/tag-types", buildParams(input.body));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: tagTypeCreateSchema,
+    request: (input) => client.post("/tenant/{tenant}/tag-types", buildParams(input.body)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "settings_tag_types_update",
     domain: "settings",
     operation: "write",
     description: "Update a tag type",
-    schema: tagTypeUpdateSchema.shape,
-    handler: async (params) => {
-      const { id, body } = tagTypeUpdateSchema.parse(params);
-
-      try {
-        const data = await client.patch(`/tenant/{tenant}/tag-types/${id}`, buildParams(body));
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: tagTypeUpdateSchema,
+    request: ({ id, body }) => client.patch(`/tenant/{tenant}/tag-types/${id}`, buildParams(body)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "settings_tag_types_delete",
     domain: "settings",
     operation: "delete",
     description: "Delete a tag type",
-    schema: tagTypeIdSchema.shape,
-    handler: async (params) => {
-      const { id } = tagTypeIdSchema.parse(params);
-
-      try {
-        await client.delete(`/tenant/{tenant}/tag-types/${id}`);
-        return toolResult({ success: true, message: "Tag type deleted" });
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    schema: tagTypeIdSchema,
+    request: async ({ id }) => {
+      await client.delete(`/tenant/{tenant}/tag-types/${id}`);
+      return { success: true, message: "Tag type deleted" };
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "settings_tag_types_export",
     domain: "settings",
     operation: "read",
     description: "Read the incremental tag-type export feed for Settings workflows. This is the same feed as export_tag_types; use whichever name is available and do not fetch both. Continue immediately with continueFrom while hasMore is true; when false, retain it and wait before polling again. includeRecentChanges may repeat records.",
-    schema: tagTypeExportSchema.shape,
-    handler: async (params) => {
-      const input = tagTypeExportSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/export/tag-types",
-          buildParams({
-            from: input.from,
-            includeRecentChanges: input.includeRecentChanges,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: tagTypeExportSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/export/tag-types",
+      buildParams({
+        from: input.from,
+        includeRecentChanges: input.includeRecentChanges,
+      }),
+    ),
   });
 }

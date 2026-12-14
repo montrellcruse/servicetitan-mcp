@@ -1,15 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import {
-  activeFilterParam,
-  buildParams,
-  dateFilterParams,
-  paginationParams,
-  toolError,
-  toolResult,
-} from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { activeFilterParam, buildParams, dateFilterParams, paginationParams } from "../../utils.js";
 const billingFrequencyEnum = z.enum([
   "OneTime",
   "Monthly",
@@ -52,118 +45,71 @@ const membershipTypeDurationBillingSchema = membershipTypeIdSchema.extend(
 
 export function registerMembershipTypeTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ) {
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_types_get",
     domain: "memberships",
     operation: "read",
     description: "Retrieve a membership type by its ServiceTitan ID. Returns the single upstream record without pagination; use memberships_types_list to search when the ID is unknown.",
-    schema: membershipTypeIdSchema.shape,
-    handler: async (params) => {
-      const { id } = membershipTypeIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/membership-types/${id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: membershipTypeIdSchema,
+    request: ({ id }) => client.get(`/tenant/{tenant}/membership-types/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_types_list",
     domain: "memberships",
     operation: "read",
     description: "List one requested page of membership-type definitions using IDs, active state, billing frequency, duration, and created or modified timestamps; includeDurationBilling controls embedded billing details. Use memberships_types_get for one known plan and memberships_list for memberships sold to customers.",
-    schema: membershipTypesListSchema.shape,
-    handler: async (params) => {
-      const parsed = membershipTypesListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/membership-types",
-          buildParams({
-            ids: parsed.ids,
-            active: parsed.active,
-            duration: parsed.duration,
-            billingFrequency: parsed.billingFrequency,
-            includeDurationBilling: parsed.includeDurationBilling,
-            createdBefore: parsed.createdBefore,
-            createdOnOrAfter: parsed.createdOnOrAfter,
-            modifiedBefore: parsed.modifiedBefore,
-            modifiedOnOrAfter: parsed.modifiedOnOrAfter,
-            page: parsed.page,
-            pageSize: parsed.pageSize,
-            includeTotal: parsed.includeTotal,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: membershipTypesListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/membership-types",
+      buildParams({
+        ids: input.ids,
+        active: input.active,
+        duration: input.duration,
+        billingFrequency: input.billingFrequency,
+        includeDurationBilling: input.includeDurationBilling,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_types_recurring_service_items_list",
     domain: "memberships",
     operation: "read",
     description: "Retrieve the recurring-service items configured under one required membership-type ID. Use memberships_types_get for the parent plan; use memberships_recurring_services_list for recurring services scheduled for customer locations.",
-    schema: membershipTypeIdSchema.shape,
-    handler: async (params) => {
-      const { id } = membershipTypeIdSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/membership-types/${id}/recurring-service-items`,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: membershipTypeIdSchema,
+    request: ({ id }) => client.get(
+      `/tenant/{tenant}/membership-types/${id}/recurring-service-items`,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_types_discounts_list",
     domain: "memberships",
     operation: "read",
     description: "Retrieve discounts configured for one known membership type ID. These are type-level benefits, not the tenant pricebook discount-and-fee catalog.",
-    schema: membershipTypeIdSchema.shape,
-    handler: async (params) => {
-      const { id } = membershipTypeIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/membership-types/${id}/discounts`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: membershipTypeIdSchema,
+    request: ({ id }) => client.get(`/tenant/{tenant}/membership-types/${id}/discounts`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_types_duration_billing_list",
     domain: "memberships",
     operation: "read",
     description: "Retrieve duration and billing configurations under one required membership-type ID. Use this for plan-level term and billing choices; use memberships_types_get for the parent plan and memberships_list for customer memberships.",
-    schema: membershipTypeDurationBillingSchema.shape,
-    handler: async (params) => {
-      const parsed = membershipTypeDurationBillingSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/membership-types/${parsed.id}/duration-billing-items`,
-          buildParams({ active: parsed.active }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: membershipTypeDurationBillingSchema,
+    request: (input) => client.get(
+      `/tenant/{tenant}/membership-types/${input.id}/duration-billing-items`,
+      buildParams({ active: input.active }),
+    ),
   });
 }

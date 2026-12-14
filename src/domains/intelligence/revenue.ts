@@ -1,11 +1,11 @@
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { executeReport, type ReportExecution, type ReportRow } from "./report-executor.js";
 import { toolError, toolResult } from "../../utils.js";
 import {
-  fetchAllPagesBlind,
+  fetchAllPages,
   fetchWithWarning,
   round,
   safeDivide,
@@ -13,7 +13,7 @@ import {
   toDateRange,
   toNumber,
 } from "./helpers.js";
-import { resolveBusinessUnitId } from "./resolvers.js";
+import { businessUnitFilter } from "./resolvers.js";
 
 const revenueSummarySchema = z.object({
   startDate: z.string().describe("Start date (YYYY-MM-DD)"),
@@ -250,7 +250,7 @@ function paymentAmount(payment: GenericRecord): number {
 
 export function registerIntelligenceRevenueTool(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
   registry.register({
     name: "intel_revenue_summary",
@@ -267,14 +267,7 @@ export function registerIntelligenceRevenueTool(
         const warnings: string[] = [];
 
         // Resolve businessUnitName → ID via cache if provided
-        const buResolved = await resolveBusinessUnitId(client, input.businessUnitId, input.businessUnitName);
-        const effectiveBuId = buResolved.id;
-        if (input.businessUnitName && !effectiveBuId) {
-          warnings.push(`Business unit "${input.businessUnitName}" not found. Showing all business units.`);
-        }
-        if (buResolved.resolvedName) {
-          warnings.push(`Resolved "${input.businessUnitName}" → ${buResolved.resolvedName} (ID: ${effectiveBuId})`);
-        }
+        const effectiveBuId = await businessUnitFilter(client, input, warnings);
 
         // ── Revenue from ST's native reporting engine (Report 175) ──
         // This uses the same calculation as the ST dashboard.
@@ -329,7 +322,7 @@ export function registerIntelligenceRevenueTool(
                 warnings,
                 "Payment data",
                 () =>
-                  fetchAllPagesBlind<GenericRecord>(client, "/tenant/{tenant}/payments", {
+                  fetchAllPages<GenericRecord>(client, "/tenant/{tenant}/payments", {
                     paidOnAfter: startIso,
                     paidOnBefore: endIso,
                     businessUnitIds:

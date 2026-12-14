@@ -15,16 +15,16 @@
  *   POST /messages     → MCP message endpoint (used by SSE transport)
  *   GET  /health       → Health check (no auth required)
  */
-import { randomUUID } from "node:crypto";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { ServerResponse } from "node:http";
 
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 
 import { loadConfig } from "./config.js";
 import { Logger } from "./logger.js";
-import { createMcpServer, VERSION } from "./server.js";
+import { prepareMcpDeployment, VERSION } from "./server.js";
 import { startupErrorMessage } from "./startup-diagnostics.js";
-import { authenticated, allowedOrigin, requestUrl, attachAuthenticatedPrincipal } from "./http-policy.js";
+import { sendJson } from "./http-policy.js";
+import { createHttpServer, readJsonBody, sendInternalError } from "./http-server.js";
 
 const PORT = Number(process.env.PORT ?? process.env.ST_MCP_PORT ?? 3100);
 const API_KEY = process.env.ST_MCP_API_KEY ?? "";
@@ -34,237 +34,94 @@ if (!API_KEY) {
   process.exit(1);
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { "Content-Type": "application/json" });
-  res.end(JSON.stringify(body));
-}
+type WriteCallback = (error?: Error | null) => void;
 
-function sendCorsHeaders(res: ServerResponse, corsOrigin: string): void {
-  res.setHeader("Access-Control-Allow-Origin", corsOrigin);
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, x-api-key, Authorization");
-}
+function prepareEventStream(res: ServerResponse): void {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
 
-// ── Main ──
+  // Flush each event while preserving both Node write overloads and backpressure.
+  const write = res.write.bind(res);
+  res.write = (chunk: unknown, encoding?: BufferEncoding | WriteCallback, callback?: WriteCallback) => {
+    const ready = typeof encoding === "string" ? write(chunk, encoding, callback) : write(chunk, encoding ?? callback);
+    if (res.socket && !res.socket.destroyed) res.socket.uncork();
+    return ready;
+  };
+}
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const version = VERSION;
   const logger = new Logger(config.logLevel, [config.clientSecret, config.appKey, API_KEY]);
-  const { server, registry } = await createMcpServer(config, { logger });
-  registry.logSummary();
-  const stats = registry.getStats();
+  const deployment = await prepareMcpDeployment(config, { logger });
+  const stats = deployment.catalog.getStats();
 
-  const transports = new Map<string, SSEServerTransport>();
-  let activeTransportId = 0;
+  // Legacy SSE supports one stream. A replacement gets a fresh MCP server
+  // so late close events and old result handles stay with their own session.
+  let active: { transport: SSEServerTransport; close: () => void } | undefined;
 
-  const httpServer = createServer(async (req, res) => {
-    const requestId = randomUUID();
-    try {
-      let url: URL;
-      try { url = requestUrl(req); } catch { sendJson(res, 400, { error: "Invalid request URL or Host", requestId }); return; }
-      if (!allowedOrigin(req, config.corsOrigin)) { sendJson(res, 403, { error: "Origin not permitted", requestId }); return; }
-      if (config.corsOrigin) sendCorsHeaders(res, config.corsOrigin);
-      // Handle CORS preflight
-      if (req.method === "OPTIONS") {
-        res.writeHead(204);
-        res.end();
-        return;
-      }
-
-
-      logger.info(`[${requestId}] ${req.method} ${url.pathname}`);
-
-      // Health endpoint (no auth)
-      if (url.pathname === "/health" && req.method === "GET") {
-        sendJson(res, 200, {
-          status: "ok",
-          tools: stats.registered,
-          environment: config.environment,
-          readonly: config.readonlyMode,
+  async function openStream(res: ServerResponse, requestId: string): Promise<void> {
+    active?.close();
+    prepareEventStream(res);
+    const { server } = deployment.createServer();
+    const transport = new SSEServerTransport("/messages", res);
+    const keepAlive = setInterval(() => res.write(": keepalive\n\n"), 30_000);
+    const close = () => {
+      if (active?.transport !== transport) return;
+      active = undefined;
+      clearInterval(keepAlive);
+      logger.info("SSE client disconnected", { sessionId: transport.sessionId });
+      void server.close().catch(error => {
+        logger.warn("Failed to close SSE server on disconnect", {
+          sessionId: transport.sessionId, error: error instanceof Error ? error.message : String(error),
         });
-        return;
-      }
-
-      // Auth required for everything else
-      if (!authenticated(req, API_KEY)) {
-        sendJson(res, 401, { error: "Unauthorized", requestId });
-        return;
-      }
-
-      attachAuthenticatedPrincipal(req, config.mcpClientId ?? "api-key");
-
-      // SSE connection endpoint
-      if (url.pathname === "/sse" && req.method === "GET") {
-        activeTransportId += 1;
-        const transportId = activeTransportId;
-
-        // Close any existing connection — McpServer only supports one transport at a time
-        try {
-          await server.close();
-        } catch {
-          // No active connection — that's fine
-        }
-
-        // Clean up all previous transports
-        for (const [id, transport] of transports) {
-          try {
-            await transport.close();
-          } catch {
-            // already closed
-          }
-          transports.delete(id);
-        }
-
-        // Disable Nagle's algorithm and proxy buffering for SSE
-        // This ensures chunked responses are flushed immediately
-        req.socket.setNoDelay(true);
-        res.setHeader("Content-Type", "text/event-stream");
-        res.setHeader("Cache-Control", "no-cache");
-        res.setHeader("Connection", "keep-alive");
-        res.setHeader("X-Accel-Buffering", "no"); // nginx/Fly proxy hint
-
-        // Wrap res.write to auto-flush after each SSE event
-        const origWrite = res.write.bind(res) as typeof res.write;
-        (res as any).write = function (chunk: any, encodingOrCb?: any, cb?: any) {
-          const result = origWrite(chunk, encodingOrCb, cb);
-          // Force flush the socket after each write
-          if (res.socket && !res.socket.destroyed) {
-            (res.socket as any).uncork?.();
-          }
-          return result;
-        };
-
-        const transport = new SSEServerTransport("/messages", res);
-        transports.set(transport.sessionId, transport);
-
-        let keepAlive: NodeJS.Timeout | undefined;
-        let disconnected = false;
-
-        const closeSseServer = (): void => {
-          if (transportId !== activeTransportId) {
-            return;
-          }
-
-          void server.close().catch((err) => {
-            logger.warn("Failed to close SSE server on disconnect", {
-              sessionId: transport.sessionId,
-              error: err instanceof Error ? err.message : String(err),
-            });
-          });
-        };
-
-        const cleanupTransport = (reason: "transport-close" | "response-close"): void => {
-          if (disconnected) {
-            return;
-          }
-
-          disconnected = true;
-          if (keepAlive) {
-            clearInterval(keepAlive);
-            keepAlive = undefined;
-          }
-
-          if (transports.get(transport.sessionId) === transport) {
-            transports.delete(transport.sessionId);
-          }
-
-          logger.info("SSE client disconnected", { sessionId: transport.sessionId, reason });
-          closeSseServer();
-        };
-
-        transport.onclose = () => {
-          cleanupTransport("transport-close");
-        };
-
-        logger.info("SSE client connected", { sessionId: transport.sessionId, requestId });
-
-        // ── SSE keepalive heartbeat ──
-        // Sends a comment every 30 s to keep the connection alive and detect
-        // silently-disconnected clients (res.write() will fail and trigger "close").
-        keepAlive = setInterval(() => {
-          res.write(": keepalive\n\n");
-        }, 30_000);
-
-        res.on("close", () => {
-          cleanupTransport("response-close");
-        });
-
-        try { await server.connect(transport); }
-        catch (error) { cleanupTransport("transport-close"); await transport.close().catch(() => {}); throw error; }
-        return;
-      }
-
-      // Message endpoint (POST from SSE clients)
-      if (url.pathname === "/messages" && req.method === "POST") {
-        const sessionId = url.searchParams.get("sessionId");
-        if (!sessionId) {
-          sendJson(res, 400, { error: "Missing sessionId query parameter", requestId });
-          return;
-        }
-
-        const transport = transports.get(sessionId);
-        if (!transport) {
-          sendJson(res, 404, { error: "Unknown session", requestId });
-          return;
-        }
-
-        // Parse the body
-        const chunks: Buffer[] = [];
-        let totalSize = 0;
-        for await (const chunk of req) {
-          const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-          totalSize += buf.length;
-          if (totalSize > 1_048_576) { // 1MB limit
-            sendJson(res, 413, { error: "Payload too large", requestId });
-            return;
-          }
-          chunks.push(buf);
-        }
-
-        let body: unknown;
-        try {
-          body = JSON.parse(Buffer.concat(chunks).toString());
-        } catch {
-          sendJson(res, 400, { error: "Invalid JSON body", requestId });
-          return;
-        }
-
-        try {
-          await transport.handlePostMessage(req, res, body);
-        } catch (error: unknown) {
-          logger.error("Unhandled /messages request error", {
-            requestId,
-            sessionId,
-            error: error instanceof Error ? error.message : String(error),
-            stack: error instanceof Error ? error.stack : undefined,
-          });
-          if (!res.headersSent) {
-            sendJson(res, 500, { error: "Internal server error", requestId });
-          } else if (!res.writableEnded) {
-            res.end();
-          }
-        }
-        return;
-      }
-
-      sendJson(res, 404, { error: "Not found", requestId });
-    } catch (error: unknown) {
-      logger.error("Unhandled SSE request error", {
-        requestId,
-        error: error instanceof Error ? error.message : String(error),
-        stack: error instanceof Error ? error.stack : undefined,
       });
-      if (!res.headersSent) {
-        sendJson(res, 500, { error: "Internal server error", requestId });
-      } else if (!res.writableEnded) {
-        res.end();
-      }
+    };
+
+    active = { transport, close };
+    transport.onclose = close;
+    res.once("close", close);
+    try {
+      await server.connect(transport);
+      logger.info("SSE client connected", { sessionId: transport.sessionId, requestId });
+    } catch (error) {
+      close();
+      throw error;
+    }
+  }
+
+  const httpServer = createHttpServer({
+    transport: "sse", apiKey: API_KEY, config, toolCount: stats.registered, logger,
+  }, async ({ req, res, url, requestId }) => {
+    if (url.pathname === "/sse" && req.method === "GET") {
+      req.socket.setNoDelay(true);
+      return openStream(res, requestId);
+    }
+    if (url.pathname !== "/messages" || req.method !== "POST") {
+      return sendJson(res, 404, { error: "Not found", requestId });
+    }
+
+    const sessionId = url.searchParams.get("sessionId");
+    if (!sessionId) return sendJson(res, 400, { error: "Missing sessionId query parameter", requestId });
+    const stream = active;
+    if (sessionId !== stream?.transport.sessionId) return sendJson(res, 404, { error: "Unknown session", requestId });
+    const body = await readJsonBody(req, res, requestId);
+    if (body === undefined) return;
+    // The client may have reconnected while a message was arriving.
+    if (active !== stream) return sendJson(res, 404, { error: "Unknown session", requestId });
+    try {
+      await stream.transport.handlePostMessage(req, res, body);
+    } catch (error) {
+      logger.error("Unhandled /messages request error", {
+        requestId, sessionId, error: error instanceof Error ? error.message : String(error),
+      });
+      sendInternalError(res, requestId);
     }
   });
 
   httpServer.listen(PORT, process.env.ST_MCP_HOST ?? "127.0.0.1", () => {
-    logger.info(`ServiceTitan MCP Server v${version}`);
+    logger.info(`ServiceTitan MCP Server v${VERSION}`);
     logger.info(`Transport: SSE on port ${PORT}`);
     logger.info(`Read-only: ${config.readonlyMode ? "yes" : "no"}`);
     logger.info(`CORS origin: ${config.corsOrigin}`);
@@ -274,8 +131,7 @@ async function main(): Promise<void> {
 
   const shutdown = () => {
     logger.info("Shutdown signal received, closing server...");
-    for (const transport of transports.values()) { void transport.close(); }
-    void server.close();
+    active?.close();
     httpServer.close(() => {
       logger.info("HTTP server closed");
       process.exit(0);

@@ -1,7 +1,7 @@
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { toolError, toolResult } from "../../utils.js";
 import {
   currentDateInTimezone,
@@ -88,7 +88,7 @@ function summarizeUpcomingJobsByType(
 
 export function registerIntelligenceDailySnapshotTool(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
   registry.register({
     name: "intel_daily_snapshot",

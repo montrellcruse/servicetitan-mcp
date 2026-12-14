@@ -33,12 +33,25 @@ Use `npm start` for stdio and `npm run start:streamable-http` for remote MCP. `n
 ## Adding or changing an API tool
 
 1. Locate the operation in the pinned official sources under `docs/contracts/`.
-2. Add the adapter to the appropriate `src/domains/<domain>/` module and register it through `ToolRegistry`.
+2. Add the adapter to the appropriate `src/domains/<domain>/` module. Use `registerApiTool` for a single API request, or `registry.register` for custom output and multi-step handlers.
 3. Use the documented HTTP method and an operation-resolvable path. Do not add fallback routes for undocumented operations.
 4. Model path and query inputs with Zod. For request bodies, use the operation-bound helpers in `src/contracts/request-schema.ts` where practical so required fields and enums remain aligned with the official schema.
-5. Return results with `toolResult()` and pass caught errors directly to `toolError(error)` so sanitized API metadata is retained.
+5. Return the client promise from `request`. For custom handlers, return results with `toolResult()` and pass caught errors directly to `toolError(error)` so sanitized API metadata is retained.
 6. Add a focused domain test that captures the final client method, path, query, and body. Add contract tests when changing shared resolution or schema conversion.
 7. Run `npm run contracts:check`, typecheck, lint, and the relevant test files.
+
+The adapter infers the request input from the schema. Pass a Zod object when direct handler calls also need parsing, or a raw shape for fields already validated by MCP. For example, the settings domain defines a single-record read like this.
+
+```ts
+registerApiTool(registry, {
+  name: "settings_tag_types_get",
+  domain: "settings",
+  operation: "read",
+  description: "Get a tag type by ID",
+  schema: tagTypeIdSchema,
+  request: ({ id }) => client.get(`/tenant/{tenant}/tag-types/${id}`),
+});
+```
 
 Tool names follow `<domain>_<resource>_<action>`. Files use kebab-case, functions and variables use camelCase, and types use PascalCase. Every tool needs an accurate description and operation classification. Mutation annotations may be narrowed only when ServiceTitan behavior supports it; `readOnlyHint` always comes from the operation.
 

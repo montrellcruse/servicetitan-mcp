@@ -1,15 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import {
-  activeFilterParam,
-  buildParams,
-  dateFilterParams,
-  paginationParams,
-  toolError,
-  toolResult,
-} from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { activeFilterParam, buildParams, dateFilterParams, paginationParams } from "../../utils.js";
 
 const employeeTypeSchema = z.enum(["Technician", "Employee"]);
 
@@ -71,120 +64,76 @@ const payrollSettingsListSchema = dateFilterParams(
     }),
   ),
 );
+
 export function registerPayrollSettingsTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "payroll_payroll_settings_employee_get",
     domain: "payroll",
     operation: "read",
     description: "Retrieve payroll settings for one employee by the required employee ID. Use payroll_payroll_settings_list to search across workers when the ID is unknown.",
-    schema: employeePayrollSettingsSchema.shape,
-    handler: async (params) => {
-      const input = employeePayrollSettingsSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/employees/${input.employeeId}/payroll-settings`,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: employeePayrollSettingsSchema,
+    request: (input) => client.get(
+      `/tenant/{tenant}/employees/${input.employeeId}/payroll-settings`,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "payroll_payroll_settings_employee_update",
     domain: "payroll",
     operation: "write",
     description: "Update payroll settings for an employee",
-    schema: employeePayrollSettingsUpdateSchema.shape,
-    handler: async (params) => {
-      const input = employeePayrollSettingsUpdateSchema.parse(params);
-
-      try {
-        const data = await client.put(
-          `/tenant/{tenant}/employees/${input.employeeId}/payroll-settings`,
-          input.payload,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: employeePayrollSettingsUpdateSchema,
+    request: (input) => client.put(
+      `/tenant/{tenant}/employees/${input.employeeId}/payroll-settings`,
+      input.payload,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "payroll_payroll_settings_list",
     domain: "payroll",
     operation: "read",
     description: "List one requested page of payroll-setting records across employees and technicians, with active, employee-type, created, and modified filters. Use the employee or technician get tool when a worker ID is known.",
-    schema: payrollSettingsListSchema.shape,
-    handler: async (params) => {
-      const input = payrollSettingsListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/payroll-settings",
-          buildParams({
-            employeeType: input.employeeType,
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-            createdBefore: input.createdBefore,
-            createdOnOrAfter: input.createdOnOrAfter,
-            modifiedBefore: input.modifiedBefore,
-            modifiedOnOrAfter: input.modifiedOnOrAfter,
-            active: input.active,
-          }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: payrollSettingsListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/payroll-settings",
+      buildParams({
+        employeeType: input.employeeType,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        active: input.active,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "payroll_payroll_settings_technician_get",
     domain: "payroll",
     operation: "read",
     description: "Retrieve payroll settings for one technician by the required technician ID. Use payroll_payroll_settings_list to search across workers when the ID is unknown.",
-    schema: technicianPayrollSettingsSchema.shape,
-    handler: async (params) => {
-      const input = technicianPayrollSettingsSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          `/tenant/{tenant}/technicians/${input.technicianId}/payroll-settings`,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: technicianPayrollSettingsSchema,
+    request: (input) => client.get(
+      `/tenant/{tenant}/technicians/${input.technicianId}/payroll-settings`,
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "payroll_payroll_settings_technician_update",
     domain: "payroll",
     operation: "write",
     description: "Update payroll settings for a technician",
-    schema: technicianPayrollSettingsUpdateSchema.shape,
-    handler: async (params) => {
-      const input = technicianPayrollSettingsUpdateSchema.parse(params);
-
-      try {
-        const data = await client.put(
-          `/tenant/{tenant}/technicians/${input.technicianId}/payroll-settings`,
-          input.payload,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: technicianPayrollSettingsUpdateSchema,
+    request: (input) => client.put(
+      `/tenant/{tenant}/technicians/${input.technicianId}/payroll-settings`,
+      input.payload,
+    ),
   });
 }

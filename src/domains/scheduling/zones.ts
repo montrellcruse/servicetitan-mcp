@@ -1,15 +1,13 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 
 function withDescribedDateFilters<T extends z.ZodRawShape>(schema: z.ZodObject<T>) {
@@ -47,9 +45,9 @@ const zoneListSchema = paginationParams(
 
 export function registerSchedulingZoneTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_zones_get",
     domain: "scheduling",
     operation: "read",
@@ -57,33 +55,15 @@ export function registerSchedulingZoneTools(
     schema: {
       id: z.number().int().describe("Zone ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/zones/${id}`);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id }) => client.get(`/tenant/{tenant}/zones/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "scheduling_zones_list",
     domain: "scheduling",
     operation: "read",
     description: "List one requested page of scheduling zones using active state and created or modified timestamp filters. Use scheduling_zones_get for one known zone ID; use scheduling_business_hours_list for configured operating hours rather than geographic zone definitions.",
     schema: zoneListSchema.shape,
-    handler: async (params) => {
-      const typed = params as z.infer<typeof zoneListSchema>;
-
-      try {
-        const data = await client.get("/tenant/{tenant}/zones", buildParams(typed));
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get("/tenant/{tenant}/zones", buildParams(input)),
   });
 }

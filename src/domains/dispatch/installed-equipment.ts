@@ -1,15 +1,14 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import {
   activeFilterParam,
   buildParams,
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
+  optionalBody,
 } from "../../utils.js";
 
 const installedEquipmentIdSchema = z.object({
@@ -122,149 +121,85 @@ const installedEquipmentListSchema = paginationParams(
     }),
   ),
 );
+
 export function registerDispatchInstalledEquipmentTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_installed_equipment_get",
     domain: "dispatch",
     operation: "read",
     description: "Retrieve one installed-equipment record by ID, including its location and equipment details. Use dispatch_installed_equipment_list to search by location, IDs, active state, or date ranges.",
-    schema: installedEquipmentIdSchema.shape,
-    handler: async (params) => {
-      const input = installedEquipmentIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/installed-equipment/${input.id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: installedEquipmentIdSchema,
+    request: (input) => client.get(`/tenant/{tenant}/installed-equipment/${input.id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_installed_equipment_list",
     domain: "dispatch",
     operation: "read",
     description: "Search installed-equipment records by IDs, location IDs, active state, or created and modified ranges. Returns one page; use dispatch_installed_equipment_get for a known ID.",
-    schema: installedEquipmentListSchema.shape,
-    handler: async (params) => {
-      const input = installedEquipmentListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/installed-equipment",
-          buildParams(input),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: installedEquipmentListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/installed-equipment",
+      buildParams(input),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_installed_equipment_create",
     domain: "dispatch",
     operation: "write",
     description: "Create installed equipment",
-    schema: installedEquipmentCreateSchema.shape,
-    handler: async (params) => {
-      const input = installedEquipmentCreateSchema.parse(params);
-
-      try {
-        const data = await client.post(
-          "/tenant/{tenant}/installed-equipment",
-          buildParams(input),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: installedEquipmentCreateSchema,
+    request: (input) => client.post(
+      "/tenant/{tenant}/installed-equipment",
+      buildParams(input),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_installed_equipment_update",
     domain: "dispatch",
     operation: "write",
     description: "Update installed equipment",
-    schema: installedEquipmentUpdateSchema.shape,
-    handler: async (params) => {
-      const input = installedEquipmentUpdateSchema.parse(params);
-      const { id, ...body } = input;
-
-      try {
-        const payload = buildParams(body);
-        const data = await client.patch(
-          `/tenant/{tenant}/installed-equipment/${id}`,
-          Object.keys(payload).length > 0 ? payload : undefined,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: installedEquipmentUpdateSchema,
+    request: ({ id, ...body }) => client.patch(
+      `/tenant/{tenant}/installed-equipment/${id}`,
+      optionalBody(body),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_installed_equipment_delete",
     domain: "dispatch",
     operation: "delete",
     description: "Delete installed equipment",
-    schema: installedEquipmentIdSchema.shape,
-    handler: async (params) => {
-      const input = installedEquipmentIdSchema.parse(params);
-
-      try {
-        const data = await client.delete(`/tenant/{tenant}/installed-equipment/${input.id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: installedEquipmentIdSchema,
+    request: (input) => client.delete(`/tenant/{tenant}/installed-equipment/${input.id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_installed_equipment_attachments_create",
     domain: "dispatch",
     operation: "write",
     description: "Upload an installed equipment attachment",
-    schema: installedEquipmentAttachmentCreateSchema.shape,
-    handler: async (params) => {
-      const input = installedEquipmentAttachmentCreateSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/installed-equipment/attachments", {
-          file: input.file,
-        });
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: installedEquipmentAttachmentCreateSchema,
+    request: (input) => client.post("/tenant/{tenant}/installed-equipment/attachments", {
+      file: input.file,
+    }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_installed_equipment_attachments_get",
     domain: "dispatch",
     operation: "read",
     description: "Request an installed-equipment attachment by its ServiceTitan storage path. Returns the client-decoded attachment response; the pinned API does not define a response-body schema. Supply the exact known path; use dispatch_installed_equipment_get for the equipment record itself.",
-    schema: installedEquipmentAttachmentsGetSchema.shape,
-    handler: async (params) => {
-      const input = installedEquipmentAttachmentsGetSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/installed-equipment/attachments",
-          buildParams({ path: input.path }),
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: installedEquipmentAttachmentsGetSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/installed-equipment/attachments",
+      buildParams({ path: input.path }),
+    ),
   });
 }

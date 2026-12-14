@@ -1,7 +1,7 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { officialRequestSchema } from "../../contracts/index.js";
 import {
   activeFilterParam,
@@ -9,8 +9,6 @@ import {
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
 } from "../../utils.js";
 const membershipStatusEnum = z.enum([
   "Active",
@@ -28,11 +26,6 @@ const billingFrequencyEnum = z.enum([
   "BiAnnual",
   "Annual",
 ]);
-
-const membershipCustomFieldSchema = z.object({
-  typeId: z.number().int().optional().describe("Custom field type ID"),
-  value: z.string().optional().describe("Custom field value"),
-});
 
 const membershipPayloadSchema = officialRequestSchema("CustomerMemberships_Create") as z.ZodObject<z.ZodRawShape>;
 
@@ -68,152 +61,93 @@ const membershipCustomFieldsListSchema = dateFilterParams(
   ),
 );
 
-export function registerMembershipTools(client: ServiceTitanClient, registry: ToolRegistry) {
-  registry.register({
+export function registerMembershipTools(client: ServiceTitanClient, registry: ToolRegistrar) {
+  registerApiTool(registry, {
     name: "memberships_list",
     domain: "memberships",
     operation: "read",
     description: "List one requested page of customer membership records using membership and customer IDs, status, active state, billing frequency, duration, and created or modified timestamps. Use memberships_get for one known sold membership and memberships_types_list for reusable membership-plan definitions.",
-    schema: membershipsListSchema.shape,
-    handler: async (params) => {
-      const parsed = membershipsListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/memberships",
-          buildParams({
-            ids: parsed.ids,
-            customerIds: parsed.customerIds,
-            status: parsed.status,
-            duration: parsed.duration,
-            billingFrequency: parsed.billingFrequency,
-            active: parsed.active,
-            createdBefore: parsed.createdBefore,
-            createdOnOrAfter: parsed.createdOnOrAfter,
-            modifiedBefore: parsed.modifiedBefore,
-            modifiedOnOrAfter: parsed.modifiedOnOrAfter,
-            page: parsed.page,
-            pageSize: parsed.pageSize,
-            includeTotal: parsed.includeTotal,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: membershipsListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/memberships",
+      buildParams({
+        ids: input.ids,
+        customerIds: input.customerIds,
+        status: input.status,
+        duration: input.duration,
+        billingFrequency: input.billingFrequency,
+        active: input.active,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_custom_fields_list",
     domain: "memberships",
     operation: "read",
     description: "List one requested page of membership custom-field definitions using created and modified timestamp filters. Use this for field metadata; use memberships_list for customer membership records and their field values.",
-    schema: membershipCustomFieldsListSchema.shape,
-    handler: async (params) => {
-      const parsed = membershipCustomFieldsListSchema.parse(params);
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/memberships/custom-fields",
-          buildParams({
-            page: parsed.page,
-            pageSize: parsed.pageSize,
-            includeTotal: parsed.includeTotal,
-            createdBefore: parsed.createdBefore,
-            createdOnOrAfter: parsed.createdOnOrAfter,
-            modifiedBefore: parsed.modifiedBefore,
-            modifiedOnOrAfter: parsed.modifiedOnOrAfter,
-            sort: parsed.sort,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: membershipCustomFieldsListSchema,
+    request: (input) => client.get(
+      "/tenant/{tenant}/memberships/custom-fields",
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+        createdBefore: input.createdBefore,
+        createdOnOrAfter: input.createdOnOrAfter,
+        modifiedBefore: input.modifiedBefore,
+        modifiedOnOrAfter: input.modifiedOnOrAfter,
+        sort: input.sort,
+      }),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_get",
     domain: "memberships",
     operation: "read",
     description: "Retrieve a single customer membership by its ServiceTitan ID. Returns the single upstream record without pagination; use memberships_list to search when the ID is unknown.",
-    schema: membershipIdSchema.shape,
-    handler: async (params) => {
-      const { id } = membershipIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/memberships/${id}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: membershipIdSchema,
+    request: ({ id }) => client.get(`/tenant/{tenant}/memberships/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_create",
     domain: "memberships",
     operation: "write",
     description: "Create a customer membership sale",
-    schema: membershipPayloadSchema.shape,
-    handler: async (params) => {
-      const parsed = membershipPayloadSchema.parse(params);
-
-      try {
-        const data = await client.post(
-          "/tenant/{tenant}/memberships/sale",
-          buildParams(parsed),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: membershipPayloadSchema,
+    request: (input) => client.post(
+      "/tenant/{tenant}/memberships/sale",
+      buildParams(input),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_update",
     domain: "memberships",
     operation: "write",
     description: "Update a customer membership",
-    schema: membershipUpdateSchema.shape,
-    handler: async (params) => {
-      const parsed = membershipUpdateSchema.parse(params);
-      const { id, ...payload } = parsed;
-
-      try {
-        const data = await client.patch(
-          `/tenant/{tenant}/memberships/${id}`,
-          buildParams(payload),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: membershipUpdateSchema,
+    request: ({ id, ...payload }) => client.patch(
+      `/tenant/{tenant}/memberships/${id}`,
+      buildParams(payload),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "memberships_status_changes_list",
     domain: "memberships",
     operation: "read",
     description: "Retrieve the status-change history attached to one required customer membership ID. Use memberships_get for the current membership record or memberships_list when the membership ID must be discovered first.",
-    schema: membershipIdSchema.shape,
-    handler: async (params) => {
-      const { id } = membershipIdSchema.parse(params);
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/memberships/${id}/status-changes`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    schema: membershipIdSchema,
+    request: ({ id }) => client.get(`/tenant/{tenant}/memberships/${id}/status-changes`),
   });
 }

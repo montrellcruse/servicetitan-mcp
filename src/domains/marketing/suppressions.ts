@@ -1,8 +1,8 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import { buildParams, paginationParams, toolError, toolResult } from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
+import { buildParams, paginationParams } from "../../utils.js";
 
 const suppressionEmailSchema = z.object({
   email: z.string().email().describe("Suppression email address"),
@@ -21,107 +21,61 @@ const suppressionRemoveSchema = z.object({
 });
 
 const suppressionsListSchema = paginationParams(z.object({}));
-function registerSuppressionsListTool(
-  client: ServiceTitanClient,
-  registry: ToolRegistry,
-  name: "marketing_suppressions_list",
-  description: string,
-): void {
-  registry.register({
-    name,
-    domain: "marketing",
-    operation: "read",
-    description,
-    schema: suppressionsListSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof suppressionsListSchema>;
-
-      try {
-        const data = await client.get(
-          "/tenant/{tenant}/suppressions",
-          buildParams({
-            page: input.page,
-            pageSize: input.pageSize,
-            includeTotal: input.includeTotal,
-          }),
-        );
-
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
-  });
-}
 
 export function registerMarketingSuppressionTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registerSuppressionsListTool(
-    client,
-    registry,
-    "marketing_suppressions_list",
-    "List suppressions",
-  );
+  registerApiTool(registry, {
+    name: "marketing_suppressions_list",
+    domain: "marketing",
+    operation: "read",
+    description: "List suppressions",
+    schema: suppressionsListSchema.shape,
+    request: (input) => client.get(
+      "/tenant/{tenant}/suppressions",
+      buildParams({
+        page: input.page,
+        pageSize: input.pageSize,
+        includeTotal: input.includeTotal,
+      }),
+    ),
+  });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_suppressions_get",
     domain: "marketing",
     operation: "read",
     description: "Get a suppression by email",
     schema: suppressionEmailSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof suppressionEmailSchema>;
-
-      try {
-        const encodedEmail = encodeURIComponent(input.email);
-        const data = await client.get(`/tenant/{tenant}/suppressions/${encodedEmail}`);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    request: (input) => {
+      const encodedEmail = encodeURIComponent(input.email);
+      return client.get(`/tenant/{tenant}/suppressions/${encodedEmail}`);
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_suppressions_remove",
     domain: "marketing",
     operation: "write",
     description: "Remove suppression records",
     schema: suppressionRemoveSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof suppressionRemoveSchema>;
-
-      try {
-        const hasPayload =
-          input.email !== undefined || input.group_id !== undefined || input.reason !== undefined;
-        const data = await client.post(
-          "/tenant/{tenant}/suppressions/unsuppress",
-          hasPayload ? input : undefined,
-        );
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
+    request: (input) => {
+      const hasPayload =
+        input.email !== undefined || input.group_id !== undefined || input.reason !== undefined;
+      return client.post(
+        "/tenant/{tenant}/suppressions/unsuppress",
+        hasPayload ? input : undefined,
+      );
     },
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "marketing_suppressions_add",
     domain: "marketing",
     operation: "write",
     description: "Add a suppression",
     schema: suppressionAddSchema.shape,
-    handler: async (params) => {
-      const input = params as z.infer<typeof suppressionAddSchema>;
-
-      try {
-        const data = await client.post("/tenant/{tenant}/suppressions/suppress", input);
-        return toolResult(data);
-      } catch (error: unknown) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.post("/tenant/{tenant}/suppressions/suppress", input),
   });
 }

@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Performance
+- Build a compact operation table and index routes by resource. Reuse validated catalog metadata across sessions while keeping result handles private.
+- Decode report pages once, index reference data on demand, and reuse timezone formatters. Run up to four independent readiness reads per phase.
+- Serialize large results once and size retrieval chunks for JSON escaping and Unicode boundaries.
+
+### Maintenance
+- Share a typed request adapter across single-call tools. Separate request scheduling, error handling, mutation safeguards, and report contracts from their callers.
+- Apply the same request checks and 1 MiB body limit to both HTTP entrypoints. Isolate replacement SSE connections from late messages and disconnects.
+- Expose the nine read-only request counters in the published TypeScript declarations for `ServiceTitanClient.getMetrics()`.
+- Reject invalid page numbers, malformed continuation flags, and empty pages that promise more data. Skip invalid reference IDs instead of matching a numeric prefix.
+- Refresh the locked versions of `cross-spawn` and `minimatch` without changing direct dependency ranges.
+
 ## [4.0.0] - 2026-11-25
 
 ### Breaking changes

@@ -1,7 +1,7 @@
 import { z } from "../../schema.js";
 
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { toolError, toolResult } from "../../utils.js";
 import {
   fetchWithWarning,
@@ -11,7 +11,7 @@ import {
   toNumber,
   toText,
 } from "./helpers.js";
-import { resolveBusinessUnitId } from "./resolvers.js";
+import { businessUnitFilter } from "./resolvers.js";
 import { executeReport } from "./report-executor.js";
 
 const csrPerformanceSchema = z.object({
@@ -123,7 +123,7 @@ function buildJobTypeSummaries(jobTypes: Map<string, JobTypeAggregate>): JobType
 
 export function registerIntelligenceCsrPerformanceTool(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
   registry.register({
     name: "intel_csr_performance",
@@ -140,14 +140,7 @@ export function registerIntelligenceCsrPerformanceTool(
         toDateRange(input.startDate, input.endDate, registry.timezone);
         const warnings: string[] = [];
 
-        const buResolved = await resolveBusinessUnitId(client, input.businessUnitId, input.businessUnitName);
-        const effectiveBuId = buResolved.id;
-        if (input.businessUnitName && !effectiveBuId) {
-          warnings.push(`Business unit "${input.businessUnitName}" not found. Showing all business units.`);
-        }
-        if (buResolved.resolvedName) {
-          warnings.push(`Resolved "${input.businessUnitName}" → ${buResolved.resolvedName} (ID: ${effectiveBuId})`);
-        }
+        const effectiveBuId = await businessUnitFilter(client, input, warnings);
 
         const reportParams: Array<{ name: string; value: unknown }> = [
           { name: "DateType", value: 1 },

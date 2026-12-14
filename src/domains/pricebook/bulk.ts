@@ -1,11 +1,10 @@
-import { z } from "../../schema.js";
-
+import { registerApiTool } from "../../api-tool.js";
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
-import { buildParams, toolError, toolResult } from "../../utils.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { pricebookBulkPayloadSchema } from "./schemas.js";
-export function registerBulkTools(client: ServiceTitanClient, registry: ToolRegistry): void {
-  registry.register({
+
+export function registerBulkTools(client: ServiceTitanClient, registry: ToolRegistrar): void {
+  registerApiTool(registry, {
     name: "pricebook_bulk_create",
     domain: "pricebook",
     operation: "write",
@@ -13,19 +12,10 @@ export function registerBulkTools(client: ServiceTitanClient, registry: ToolRegi
     schema: {
       body: pricebookBulkPayloadSchema.describe("Bulk create payload"),
     },
-    handler: async (params) => {
-      const { body } = params as { body: z.infer<typeof pricebookBulkPayloadSchema> };
-
-      try {
-        const data = await client.post(`/tenant/{tenant}/pricebook`, body);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ body }) => client.post(`/tenant/{tenant}/pricebook`, body),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "pricebook_bulk_update",
     domain: "pricebook",
     operation: "write",
@@ -33,16 +23,7 @@ export function registerBulkTools(client: ServiceTitanClient, registry: ToolRegi
     schema: {
       body: pricebookBulkPayloadSchema.optional().describe("Bulk update payload"),
     },
-    handler: async (params) => {
-      const { body } = params as { body?: z.infer<typeof pricebookBulkPayloadSchema> };
-
-      try {
-        const data = await client.patch(`/tenant/{tenant}/pricebook`, body);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ body }) => client.patch(`/tenant/{tenant}/pricebook`, body),
   });
 
 }

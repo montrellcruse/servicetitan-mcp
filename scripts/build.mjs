@@ -5,7 +5,27 @@ import { execFileSync } from "node:child_process";
 
 await rm("build", { recursive: true, force: true });
 
+// Evaluate the same typed projection used in development once per package.
+// Server processes can load the compact data directly on every Node version.
 await build({
+  entryPoints: ["src/contracts/runtime-operations.ts"],
+  outfile: "build/runtime-operations.mjs",
+  bundle: true,
+  format: "esm",
+  platform: "node",
+});
+const { RUNTIME_OPERATIONS } = await import("../build/runtime-operations.mjs");
+await rm("build/runtime-operations.mjs");
+
+await build({
+  plugins: [{
+    name: "pinned-runtime-contracts",
+    setup(builder) {
+      builder.onLoad({ filter: /[/\\]contracts[/\\]runtime-operations\.ts$/ }, () => ({
+        contents: `export const RUNTIME_OPERATIONS = ${JSON.stringify(RUNTIME_OPERATIONS)};`,
+      }));
+    },
+  }],
   entryPoints: [
     "src/index.ts",
     "src/server.ts",

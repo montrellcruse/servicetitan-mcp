@@ -1,15 +1,14 @@
+import { registerApiTool } from "../../api-tool.js";
 import { z } from "../../schema.js";
-
 import type { ServiceTitanClient } from "../../client.js";
-import type { ToolRegistry } from "../../registry.js";
+import type { ToolRegistrar } from "../../registry.js";
 import { officialRequestSchema } from "../../contracts/index.js";
 import {
   buildParams,
   dateFilterParams,
   paginationParams,
   sortParam,
-  toolError,
-  toolResult,
+  optionalBody,
 } from "../../utils.js";
 
 const appointmentStatusSchema = z.enum([
@@ -89,9 +88,9 @@ const appointmentCreateSchema = officialRequestSchema("Appointments_Add") as z.Z
 
 export function registerDispatchAppointmentTools(
   client: ServiceTitanClient,
-  registry: ToolRegistry,
+  registry: ToolRegistrar,
 ): void {
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_appointments_get",
     domain: "dispatch",
     operation: "read",
@@ -99,19 +98,10 @@ export function registerDispatchAppointmentTools(
     schema: {
       id: z.number().int().describe("Appointment ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        const data = await client.get(`/tenant/{tenant}/appointments/${id}`);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id }) => client.get(`/tenant/{tenant}/appointments/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_appointments_delete",
     domain: "dispatch",
     operation: "delete",
@@ -119,55 +109,28 @@ export function registerDispatchAppointmentTools(
     schema: {
       id: z.number().int().describe("Appointment ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        const data = await client.delete(`/tenant/{tenant}/appointments/${id}`);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id }) => client.delete(`/tenant/{tenant}/appointments/${id}`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_appointments_list",
     domain: "dispatch",
     operation: "read",
     description: "Search appointments by IDs, job, project, customer, technician, status, start range, or created and modified ranges. Returns one page; use dispatch_appointments_get for a known ID.",
     schema: appointmentListSchema.shape,
-    handler: async (params) => {
-      const typed = params as z.infer<typeof appointmentListSchema>;
-
-      try {
-        const data = await client.get("/tenant/{tenant}/appointments", buildParams(typed));
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: (input) => client.get("/tenant/{tenant}/appointments", buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_appointments_create",
     domain: "dispatch",
     operation: "write",
     description: "Create an appointment",
-    schema: appointmentCreateSchema.shape,
-    handler: async (params) => {
-      const typed = appointmentCreateSchema.parse(params);
-
-      try {
-        const data = await client.post("/tenant/{tenant}/appointments", buildParams(typed));
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    schema: appointmentCreateSchema,
+    request: (input) => client.post("/tenant/{tenant}/appointments", buildParams(input)),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_appointments_reschedule",
     domain: "dispatch",
     operation: "write",
@@ -189,51 +152,25 @@ export function registerDispatchAppointmentTools(
         .optional()
         .describe("Updated special instructions"),
     },
-    handler: async (params) => {
-      const { id, ...body } = params as {
-        id: number;
-        start?: string;
-        end?: string;
-        arrivalWindowStart?: string;
-        arrivalWindowEnd?: string;
-        specialInstructions?: string;
-      };
-
-      try {
-        const payload = buildParams(body);
-        const data = await client.patch(
-          `/tenant/{tenant}/appointments/${id}/reschedule`,
-          Object.keys(payload).length > 0 ? payload : undefined,
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id, ...body }) => client.patch(
+      `/tenant/{tenant}/appointments/${id}/reschedule`,
+      optionalBody(body),
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_appointments_set_summary",
     domain: "dispatch",
     operation: "write",
     description: "Set an appointment summary. Private preview: only works for accounts with the ST feature enabled.",
-    schema: appointmentSummarySchema.shape,
-    handler: async (params) => {
-      const input = appointmentSummarySchema.parse(params);
-
-      try {
-        const data = await client.post(`/tenant/{tenant}/appointments/${input.id}/summaries`, {
-          notes: input.notes,
-          technicianId: input.technicianId,
-        });
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    schema: appointmentSummarySchema,
+    request: (input) => client.post(`/tenant/{tenant}/appointments/${input.id}/summaries`, {
+      notes: input.notes,
+      technicianId: input.technicianId,
+    }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_appointments_hold",
     domain: "dispatch",
     operation: "write",
@@ -243,19 +180,10 @@ export function registerDispatchAppointmentTools(
       reasonId: z.number().int().describe("Hold reason ID"),
       memo: z.string().describe("Reason the appointment is being put on hold"),
     },
-    handler: async (params) => {
-      const { id, reasonId, memo } = params as { id: number; reasonId: number; memo: string };
-
-      try {
-        const data = await client.put(`/tenant/{tenant}/appointments/${id}/hold`, { reasonId, memo });
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id, reasonId, memo }) => client.put(`/tenant/{tenant}/appointments/${id}/hold`, { reasonId, memo }),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_appointments_unhold",
     domain: "dispatch",
     operation: "delete",
@@ -263,19 +191,10 @@ export function registerDispatchAppointmentTools(
     schema: {
       id: z.number().int().describe("Appointment ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        const data = await client.delete(`/tenant/{tenant}/appointments/${id}/hold`);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id }) => client.delete(`/tenant/{tenant}/appointments/${id}/hold`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_appointments_update_special_instructions",
     domain: "dispatch",
     operation: "write",
@@ -286,25 +205,13 @@ export function registerDispatchAppointmentTools(
         .string()
         .describe("Special instructions to store on the appointment"),
     },
-    handler: async (params) => {
-      const { id, specialInstructions } = params as {
-        id: number;
-        specialInstructions: string;
-      };
-
-      try {
-        const data = await client.put(
-          `/tenant/{tenant}/appointments/${id}/special-instructions`,
-          { specialInstructions },
-        );
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id, specialInstructions }) => client.put(
+      `/tenant/{tenant}/appointments/${id}/special-instructions`,
+      { specialInstructions },
+    ),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_appointments_confirm",
     domain: "dispatch",
     operation: "write",
@@ -312,19 +219,10 @@ export function registerDispatchAppointmentTools(
     schema: {
       id: z.number().int().describe("Appointment ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        const data = await client.put(`/tenant/{tenant}/appointments/${id}/confirmation`);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id }) => client.put(`/tenant/{tenant}/appointments/${id}/confirmation`),
   });
 
-  registry.register({
+  registerApiTool(registry, {
     name: "dispatch_appointments_unconfirm",
     domain: "dispatch",
     operation: "delete",
@@ -332,15 +230,6 @@ export function registerDispatchAppointmentTools(
     schema: {
       id: z.number().int().describe("Appointment ID"),
     },
-    handler: async (params) => {
-      const { id } = params as { id: number };
-
-      try {
-        const data = await client.delete(`/tenant/{tenant}/appointments/${id}/confirmation`);
-        return toolResult(data);
-      } catch (error) {
-        return toolError(error);
-      }
-    },
+    request: ({ id }) => client.delete(`/tenant/{tenant}/appointments/${id}/confirmation`),
   });
 }
