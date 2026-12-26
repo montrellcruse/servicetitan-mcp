@@ -1,4 +1,5 @@
 import { TtlCache } from "../../cache.js";
+import { PaginationLimitError } from "../../pagination.js";
 import { stableJson } from "../../json.js";
 import { ServiceTitanApiError, type ServiceTitanClient } from "../../client.js";
 import { getRequestContext, sleepWithSignal, throwIfAborted, withRequestContext } from "../../request-context.js";
@@ -25,18 +26,32 @@ type Parameter = { name: string; value: unknown };
 const MAX_CACHED_RESULTS = 100;
 const REPORT_COOLDOWN_MS = 65_000;
 
+interface ReportBudget {
+  earliestLastStart: number;
+  deadlines: Map<AbortController, number>;
+}
+
+function deadlineError(report: string) {
+  return new PaginationLimitError(
+    `Report ${report} cannot start all required pages before the tool deadline. ` +
+    "Narrow the date range or increase ST_TOOL_TIMEOUT_MS and the host timeout.",
+  );
+}
+
 /** ServiceTitan spaces executions of the same physical report, even when
  * different logical reports or date ranges are bound to that report. */
 class ReportSchedule {
   private readonly pending = new SharedRequests<ReportExecution>();
+  private readonly budgets = new Map<string, ReportBudget>();
   private readonly cache = new TtlCache<ReportExecution>(REPORT_COOLDOWN_MS, MAX_CACHED_RESULTS);
   private tail: Promise<void> = Promise.resolve();
   private lastStartedAt?: number;
 
   run(
     key: string,
+    report: string,
     options: ExecutorOptions,
-    load: (beforePage: () => Promise<void>) => Promise<ReportExecution>,
+    load: (beforePage: (minimumPages: number) => Promise<void>) => Promise<ReportExecution>,
   ): Promise<ReportExecution> {
     const caller = options.signal ?? getRequestContext().signal;
     throwIfAborted(caller);
@@ -45,12 +60,28 @@ class ReportSchedule {
     const cached = this.cache.get(key, now());
     if (cached) return Promise.resolve(cached);
 
+    // Each waiter has its own deadline. An earlier caller cannot shorten a
+    // shared execution for a later caller with enough time to finish it.
+    const deadline = getRequestContext().deadlineAt ?? Infinity;
+    const budget = this.budgets.get(key) ?? { earliestLastStart: 0, deadlines: new Map<AbortController, number>() };
+    if (budget.earliestLastStart >= deadline) return Promise.reject(deadlineError(report));
+    this.budgets.set(key, budget);
+    const controller = new AbortController();
+    budget.deadlines.set(controller, deadline);
+    const waiter = caller ? AbortSignal.any([caller, controller.signal]) : controller.signal;
+
     // Join an identical execution before entering the queue. Otherwise a
     // different range ahead of us could outlast the identical result's TTL.
-    return this.pending.run(key, caller, signal => {
-      const beforePage = async () => {
+    return this.pending.run(key, waiter, signal => {
+      const beforePage = async (minimumPages: number) => {
         throwIfAborted(signal);
-        const remaining = this.lastStartedAt === undefined ? 0 : this.lastStartedAt + cooldown - now();
+        const current = now();
+        const remaining = this.lastStartedAt === undefined ? 0 : Math.max(0, this.lastStartedAt + cooldown - current);
+        budget.earliestLastStart = current + remaining + (minimumPages - 1) * cooldown;
+        if ([...budget.deadlines.values()].every(limit => limit <= budget.earliestLastStart)) throw deadlineError(report);
+        for (const [consumer, limit] of budget.deadlines) {
+          if (limit <= budget.earliestLastStart) consumer.abort(deadlineError(report));
+        }
         if (remaining > 0) {
           if (options.sleep) await options.sleep(remaining);
           else await sleepWithSignal(remaining, signal);
@@ -69,6 +100,11 @@ class ReportSchedule {
       // A failed or abandoned request still releases its place in the queue.
       this.tail = request.then(() => {}, () => {});
       return request;
+    }).catch(error => {
+      throw waiter.reason instanceof PaginationLimitError ? waiter.reason : error;
+    }).finally(() => {
+      budget.deadlines.delete(controller);
+      if (!budget.deadlines.size) this.budgets.delete(key);
     });
   }
 }
@@ -114,10 +150,10 @@ export async function executeReport(
   const { pageSize = 1_000, maxPages = 20, maxRows = 100_000 } = options;
   const requestKey = stableJson([key, parameters, pageSize, maxPages, maxRows]);
 
-  return scheduleFor(client, binding).run(requestKey, options, async beforePage => {
+  return scheduleFor(client, binding).run(requestKey, key, options, async beforePage => {
     const pages = new ReportPages(contract, pageSize, maxRows);
     for (let page = 1; page <= maxPages; page++) {
-      await beforePage();
+      await beforePage(pages.minimumPagesRemaining());
       let response: unknown;
       try {
         response = await client.post(
