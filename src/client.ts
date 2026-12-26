@@ -6,6 +6,7 @@ import { resolveServiceTitanRequest } from "./contracts/resolve-route.js";
 import type { RuntimeOperation } from "./contracts/runtime-operations.js";
 import { asApiError, ServiceTitanApiError, type RequestPhase } from "./api-error.js";
 import { Cooldown, RequestGate } from "./request-limits.js";
+import { parseResourceResponse } from "./resource-json.js";
 import { SharedRequests } from "./shared-requests.js";
 import { getRequestContext, throwIfAborted } from "./request-context.js";
 import { buildParams } from "./utils.js";
@@ -45,25 +46,6 @@ export interface ServiceTitanClientOptions {
   authAdapter?: AxiosAdapter;
 }
 
-// ServiceTitan uses int64 IDs. Node's JSON reviver exposes the original
-// token before two adjacent IDs can be mistaken for the same JS number.
-function preserveListId(key: string, value: unknown, context?: { source?: string }): unknown {
-  if (typeof value === "number" && !Number.isSafeInteger(value) && (key === "id" || key.endsWith("Id"))
-      && context?.source && /^-?\d+$/.test(context.source)) return context.source;
-  return value;
-}
-
-function parseListResponse(data: unknown): unknown {
-  if (typeof data !== "string") return data;
-  // Avoid a reviver walk over every field on ordinary pages. Like Axios's
-  // default transform, leave non-JSON bodies for the caller to validate.
-  try {
-    return JSON.parse(data, /\d{16}/.test(data) ? preserveListId : undefined);
-  } catch {
-    return data;
-  }
-}
-
 function positiveInteger(value: number, name: string): number {
   if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer`);
   return value;
@@ -75,6 +57,7 @@ interface TokenSnapshot {
 }
 
 interface ResourceRequest {
+  operationId: string;
   method: string;
   path: string;
   body: unknown;
@@ -155,7 +138,7 @@ export class ServiceTitanClient {
   private async request(method: string, path: string, body?: unknown, params?: Record<string, unknown>): Promise<unknown> {
     const resolved = resolveServiceTitanRequest(path, this.config.tenantId, method);
     const request: ResourceRequest = {
-      method, path: resolved.path, body, signal: getRequestContext().signal,
+      operationId: resolved.operation.id, method, path: resolved.path, body, signal: getRequestContext().signal,
       mutation: isMutation(resolved.operation), attempts: 0,
     };
     const started = Date.now();
@@ -202,7 +185,7 @@ export class ServiceTitanClient {
         try {
           return await this.http.request({
             method, url: path, params, data: body, signal,
-            ...(method === "get" && params?.includeTotal === true ? { transformResponse: parseListResponse } : {}),
+            transformResponse: (data: unknown) => parseResourceResponse(data, request.operationId),
             headers: { Authorization: `Bearer ${token.value}`, "ST-App-Key": this.config.appKey },
           });
         } catch (error) {

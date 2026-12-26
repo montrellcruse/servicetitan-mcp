@@ -1,5 +1,11 @@
 # ServiceTitan MCP upgrade guide
 
+## Pending change to large identifiers
+
+Clients must accept a number or a decimal string for identifiers. Raw resource JSON now preserves integer `id`, `*Id`, ID array elements and named ID report columns outside JavaScript's safe range as decimal strings. This includes default lists, `includeTotal: false`, single records and export continuations. Safe numeric IDs stay numeric. Amounts and cursors retain their previous types. Custom adapters should return the raw JSON or exact strings. A number rounded before the client receives it cannot be recovered.
+
+Keep these strings intact when comparing records or making follow-up reads. For example, pass `{"ids":"9007199254740993"}` to `crm_customers_list`. The existing `crm_customers_get` schema accepts only numbers. The server rejects unsafe numeric read IDs before dispatch. Where no string filter is advertised, avoid a numeric lookup for that ID. Existing analytics checks that require safe numeric inputs still apply.
+
 ## Upgrading from 4.0 to 4.1
 
 Pin `@rowvyn/servicetitan-mcp@4.1.0` in your launcher. Keep your existing tool profile and credentials, reconnect, then run `st_readiness_check`. The `readonly-v1` support policy is unchanged.
