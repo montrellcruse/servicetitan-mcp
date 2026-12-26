@@ -7,9 +7,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ROOT, allTools, assertBuild, assertCatalog, assertSafeError, childEnvironment } from "./helpers.mjs";
 
-async function withStdio(overrides, callback) {
+async function withStdio(overrides, callback, preload = []) {
   await assertBuild();
-  const transport = new StdioClientTransport({ command: process.execPath, args: [resolve(ROOT, "build/index.js")], cwd: ROOT, env: childEnvironment(overrides), stderr: "pipe" });
+  const transport = new StdioClientTransport({ command: process.execPath, args: [...preload, resolve(ROOT, "build/index.js")], cwd: ROOT, env: childEnvironment(overrides), stderr: "pipe" });
   let stderr = "";
   transport.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-16000); });
   const client = new Client({ name: "built-stdio-wire-test", version: "1" });
@@ -32,6 +32,29 @@ test("built stdio initializes, advertises readonly CRM schemas and returns a saf
     // This local retrieval error is the only tool executed. No ServiceTitan API call occurs.
     assertSafeError(await client.callTool({ name: "st_result_read", arguments: { resultId: randomUUID() } }));
   });
+});
+
+test("built stdio preserves adjacent export IDs through stored chunks and a follow-up list", { timeout: 20000 }, async () => {
+  await withStdio({ ST_TOOL_PROFILE: "full", ST_TOOLS: "export_customers,crm_customers_list" }, async client => {
+    const batch = await client.callTool({ name: "export_customers", arguments: { from: "cursor-1" } });
+    const handle = batch.structuredContent;
+    assert.equal(handle.delivery, "stored");
+    let offset = 0;
+    let text = "";
+    do {
+      const result = await client.callTool({ name: "st_result_read", arguments: { resultId: handle.resultId, offset } });
+      const chunk = result.structuredContent;
+      assert(chunk.nextOffset === null || chunk.nextOffset > offset);
+      text += chunk.text;
+      offset = chunk.nextOffset;
+    } while (offset !== null);
+    const { data, continueFrom } = JSON.parse(text);
+    assert.equal(continueFrom, "cursor-2");
+    assert.deepEqual(data.map(row => row.id), ["9007199254740992", "9007199254740993"]);
+    const match = await client.callTool({ name: "crm_customers_list", arguments: { ids: data[1].id } });
+    assert.deepEqual(match.structuredContent.data, [{ id: "9007199254740993", balance: 25.5 }]);
+    assert.deepEqual(JSON.parse(match.content[0].text), match.structuredContent);
+  }, ["--import", resolve(ROOT, "tests/fixtures/wire-identifiers.mjs")]);
 });
 
 test("built full experimental catalog labels mutations and preserves confirmation gates", { timeout: 20000 }, async () => {

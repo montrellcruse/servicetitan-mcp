@@ -6,6 +6,7 @@ import type { ServiceTitanConfig } from "./config.js";
 import type { ReportKey } from "./domains/intelligence/report-contracts.js";
 import { isRecord } from "./json.js";
 import type { Logger } from "./logger.js";
+import { hasUnsafeReadId } from "./resource-json.js";
 import { getRequestContext, withRequestContext } from "./request-context.js";
 import { type ResultChunk, ResultDelivery, toolError } from "./result-delivery.js";
 import { z, type ZodType } from "./schema.js";
@@ -304,6 +305,9 @@ export class ToolRegistry {
 
     const params = isRecord(input) ? { ...input } : {};
     const mutating = tool.operation !== "read";
+    if (!mutating && hasUnsafeReadId(params)) {
+      return toolError("Unsafe numeric ID. Keep the original decimal string and use a string ID filter when available.");
+    }
     if (mutating) {
       const blocked = checkMutation(this.config, tool, params);
       if (blocked) return blocked;
