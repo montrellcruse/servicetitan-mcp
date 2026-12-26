@@ -15,16 +15,17 @@ function withoutTimestamp(manifest) {
 }
 
 for (const scenario of [
-  { status: "ready", exitCode: 0, reportStatus: "available" },
-  { status: "partial", exitCode: 2, reportStatus: "incompatible" },
+  { tool: "intel_labor_cost", status: "ready", exitCode: 0, reportStatus: "available" },
+  { tool: "intel_labor_cost", status: "partial", exitCode: 2, reportStatus: "incompatible" },
+  { tool: "intel_lookup", status: "partial", exitCode: 2 },
 ]) {
-  test(`built CLI and MCP agree on ${scenario.status} labor-cost readiness`, { timeout: 20000 }, async () => {
+  test(`built CLI and MCP agree on ${scenario.status} ${scenario.tool} readiness`, { timeout: 20000 }, async () => {
     await assertBuild();
     const env = childEnvironment({
       ST_TOOL_PROFILE: "analytics",
-      ST_TOOLS: "intel_labor_cost",
+      ST_TOOLS: scenario.tool,
       ST_MAX_RESPONSE_CHARS: "8192",
-      ...(scenario.status === "partial" ? { WIRE_INCOMPATIBLE_LABOR_REPORT: "true" } : {}),
+      ...(scenario.reportStatus === "incompatible" ? { WIRE_INCOMPATIBLE_LABOR_REPORT: "true" } : {}),
     });
     const cli = spawnSync(process.execPath, [...preload, resolve(ROOT, "build/readiness-cli.js")], {
       cwd: ROOT, env, encoding: "utf8", timeout: 10000,
@@ -32,10 +33,21 @@ for (const scenario of [
     assert.equal(cli.status, scenario.exitCode, cli.stderr);
     const manifest = JSON.parse(cli.stdout);
     assert.equal(manifest.status, scenario.status);
-    assert.deepEqual(manifest.modules, []);
-    assert.deepEqual(manifest.reports.map(({ key, required, status }) => ({ key, required, status })), [
-      { key: "166", required: true, status: scenario.reportStatus },
-    ]);
+    if (scenario.tool === "intel_lookup") {
+      assert.deepEqual(manifest.reports, []);
+      assert.equal(manifest.modules.length, 4);
+      assert(manifest.modules.every(module => module.required));
+      const failed = manifest.modules.filter(module => module.status !== "available");
+      assert.deepEqual(failed.map(module => [module.domain, module.httpStatus]), [["payment-types", 403]]);
+      assert.doesNotMatch(cli.stdout, /Private/);
+    } else {
+      assert.deepEqual(manifest.modules.map(module => [module.domain, module.required, module.status]), [
+        ["people", false, "available"], ["settings", false, "available"],
+      ]);
+      assert.deepEqual(manifest.reports.map(({ key, required, status }) => ({ key, required, status })), [
+        { key: "166", required: true, status: scenario.reportStatus },
+      ]);
+    }
 
     const transport = new StdioClientTransport({
       command: process.execPath,

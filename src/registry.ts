@@ -58,6 +58,8 @@ export interface ToolDefinition {
   reports?: { required?: readonly ReportKey[]; optional?: readonly ReportKey[] };
   /** Additional modules needed for this tool's default behavior. */
   readinessDomains?: readonly string[];
+  /** Bounded list probes for opt-in metrics or name resolution. */
+  optionalReadinessDomains?: readonly string[];
   cacheTtlMs?: number;
   cacheKeyParams?: (params: unknown) => unknown;
 }

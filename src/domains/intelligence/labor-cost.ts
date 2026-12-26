@@ -134,6 +134,7 @@ export function registerIntelligenceLaborCostTool(
     name: "intel_labor_cost",
     domain: "intelligence",
     operation: "read",
+    optionalReadinessDomains: ["people", "settings"],
     reports: { required: ["166"] },
     description:
       "Summarize employee regular, overtime, double-overtime, and total hours from Report 166 for the selected date range. When the tenant report exposes GrossPay, the tool also derives cost and effective hourly rate; otherwise those fields are unavailable rather than estimated. Report execution may wait for per-report/client spacing, and source failures are returned in _warnings." +

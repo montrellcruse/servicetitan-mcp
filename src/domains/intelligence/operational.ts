@@ -83,6 +83,7 @@ export function registerIntelligenceDailySnapshotTool(
     name: "intel_daily_snapshot",
     domain: "intelligence",
     operation: "read",
+    readinessDomains: ["appointments", "jobs", "accounting", "payments", "estimates", "calls"],
     reports: { required: ["163"] },
     cacheTtlMs: 60_000,
     cacheKeyParams: (params) => {
