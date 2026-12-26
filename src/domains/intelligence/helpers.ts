@@ -36,6 +36,17 @@ export async function fetchWithWarning<T>(
   }
 }
 
+// A successful empty list or report is available. Only null denotes a failed read.
+export function feedAvailability(source: object | null, requested = true) {
+  if (!requested) return "notRequested";
+  return source === null ? "unavailable" : "available";
+}
+
+/** Preserve the response keys while withholding all values that depend on a failed feed. */
+export function feedMetrics<T extends object>(source: object | null, metrics: T) {
+  return source === null ? Object.fromEntries(Object.keys(metrics).map(key => [key, null])) : metrics;
+}
+
 export type { PagedResult } from "../../pagination.js";
 
 export function fetchAllPagesWithTotal<T>(

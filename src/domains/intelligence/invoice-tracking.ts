@@ -106,6 +106,7 @@ export function registerIntelligenceInvoiceTrackingTool(
     name: "intel_invoice_tracking",
     domain: "intelligence",
     operation: "read",
+    optionalReadinessDomains: ["settings"],
     reports: { required: ["2281", "2282"] },
     description:
       "Track invoice email delivery for the selected date range by combining and deduplicating Reports 2281 and 2282. Returns sent and not-sent counts, send rate, invoice amount and balance impact, and unsent breakdowns by business unit and technician; an optional business-unit filter applies to both reports. Report calls may wait for per-report/client spacing, and partial source failures are returned in _warnings." +

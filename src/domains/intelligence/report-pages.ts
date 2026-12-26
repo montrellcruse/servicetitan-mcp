@@ -81,6 +81,11 @@ export class ReportPages {
     return response.hasMore;
   }
 
+  /** Only used while another page is required. Short pages can raise this lower bound. */
+  minimumPagesRemaining(): number {
+    return this.totalCount === undefined ? 1 : Math.max(1, Math.ceil((this.totalCount - this.rows.length) / this.pageSize));
+  }
+
   private checkTotal(total: unknown, label: string): void {
     if (total == null) return;
     if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) {

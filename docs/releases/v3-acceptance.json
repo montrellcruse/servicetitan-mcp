@@ -12,7 +12,7 @@
     "independentCompanyCertification": false,
     "dashboardParity": false
   },
-  "sourceFingerprint": "af43e5cb1c2c21e3451994642becd2e98d942e2d4b0210144cf9ec0be9e652b7",
+  "sourceFingerprint": "f1b12fae9695caf08cdc2163f5938bcfc88880db10d9a1864498649fd17b0261",
   "gates": {
     "maintenance": {
       "status": "passed",
@@ -239,7 +239,7 @@
     "date": "2026-12-13",
     "status": "passed",
     "baseCommit": "760541eb0688d434d1b89c26558872f5f9db07c0",
-    "scope": "Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes.",
+    "scope": "Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes. Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes. Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes. Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes. Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes. Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes.",
     "sourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5"
   },
   "maintenanceRefresh": {

@@ -3,7 +3,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ServiceTitanApiError, ServiceTitanClient } from "../src/client.js";
 import { loadConfig } from "../src/config.js";
-import { checkReadiness } from "../src/readiness.js";
+import { findRuntimeOperation } from "../src/contracts/operations.js";
+import { checkReadiness, READINESS_PROBES } from "../src/readiness.js";
 import { withRequestContext } from "../src/request-context.js";
 import { createMcpServer } from "../src/server.js";
 
@@ -51,7 +52,7 @@ function fakeClient(overrides:Record<string,unknown>={},alternate=false) {
 }
 
 async function mcpReadiness(client: ServiceTitanClient, tool: string, reports?: boolean) {
-  const config = loadConfig({ ...base, ST_TOOLS: tool });
+  const config = loadConfig({ ...base, ST_TOOLS: tool, ST_TOOL_PROFILE: tool.startsWith("intel_") ? "analytics" : "full" });
   const runtime = await createMcpServer(config, { client });
   const sdk = new Client({ name: "readiness-fixture", version: "1" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -68,7 +69,97 @@ async function mcpReadiness(client: ServiceTitanClient, tool: string, reports?: 
 }
 
 describe("readiness compatibility manifests",()=>{
-  it("checks only the required labor report in a labor-cost-only MCP catalog", async () => {
+  const units = "/settings/v2/tenant/{tenant}/business-units";
+  const technicians = "/settings/v2/tenant/{tenant}/technicians";
+  const invoices = "/accounting/v2/tenant/{tenant}/invoices";
+  const payments = "/accounting/v2/tenant/{tenant}/payments";
+  const calls = "/telecom/v3/tenant/{tenant}/calls";
+  const snapshot = [
+    "/jpm/v2/tenant/{tenant}/appointments", "/jpm/v2/tenant/{tenant}/jobs", invoices, payments,
+    "/sales/v2/tenant/{tenant}/estimates", calls,
+  ];
+  const lookup = [technicians, units, "/accounting/v2/tenant/{tenant}/payment-types", "/memberships/v2/tenant/{tenant}/membership-types"];
+  const campaign = ["/marketing/v2/tenant/{tenant}/campaigns", calls, "/crm/v2/tenant/{tenant}/bookings"];
+
+  it("pins every intelligence source probe to a bounded read", () => {
+    for (const path of [...snapshot, ...lookup, ...campaign]) {
+      expect(READINESS_PROBES.some(([, probe]) => path === probe), path).toBe(true);
+      expect(findRuntimeOperation(path, "GET")?.boundedRead, path).toBe(true);
+    }
+  });
+
+  function deniedRead(path: string) {
+    const client = fakeClient();
+    const original = vi.mocked(client.get).getMockImplementation()!;
+    vi.mocked(client.get).mockImplementation(async (requested, query) => {
+      if (requested === path) throw new ServiceTitanApiError(403, "Private fixture detail", path);
+      return original(requested, query);
+    });
+    return client;
+  }
+
+  it.each([
+    { tool: "intel_daily_snapshot", required: snapshot, reports: ["163"] },
+    { tool: "intel_lookup", required: lookup, reports: [] },
+    { tool: "intel_campaign_performance", required: campaign, reports: ["175", "176"] },
+  ])("checks exactly the required reads for filtered $tool and fails each denial", async ({ tool, required, reports }) => {
+    for (const path of required) {
+      const client = deniedRead(path);
+      const result = await mcpReadiness(client, tool);
+      expect(result).toMatchObject({
+        status: "partial",
+        modules: expect.arrayContaining([expect.objectContaining({ path, required: true, status: "unavailable", httpStatus: 403 })]),
+        reports: reports.map(key => ({ key, required: true, status: "available" })),
+      });
+      const reads = vi.mocked(client.get).mock.calls.filter(([p]) => !p.includes("/reports/"));
+      expect(reads.map(([p]) => p).sort()).toEqual([...required].sort());
+      for (const [, query] of reads) expect(query).toEqual({ page: 1, pageSize: 1 });
+      expect(JSON.stringify(result)).not.toContain("Private fixture detail");
+    }
+  });
+
+  it.each([
+    ["intel_revenue_summary", payments],
+    ["intel_membership_health", invoices],
+    ["intel_labor_cost", technicians],
+    ["intel_invoice_tracking", units],
+    ["intel_csr_performance", units],
+    ["intel_technician_scorecard", technicians],
+  ])("treats an optional denial for %s as a limitation", async (tool, path) => {
+    const result = await mcpReadiness(deniedRead(path), tool);
+    expect(result).toMatchObject({
+      status: "ready",
+      modules: expect.arrayContaining([expect.objectContaining({ path, required: false, status: "unavailable" })]),
+      limitations: expect.arrayContaining([expect.stringMatching(/Optional .* unavailable/)]),
+    });
+  });
+
+  it("promotes shared optional reads to required once, even with reports disabled", async () => {
+    const client = deniedRead(payments);
+    const result = await mcpReadiness(client, "intel_revenue_summary,intel_daily_snapshot", false);
+    expect(result).toMatchObject({
+      status: "partial", reports: [],
+      modules: expect.arrayContaining([expect.objectContaining({ path: payments, required: true, status: "unavailable" })]),
+    });
+    expect(vi.mocked(client.get).mock.calls.map(([p]) => p).sort()).toEqual([...snapshot, units].sort());
+  });
+
+  it.each([
+    { data: "Private fixture detail" },
+    { data: [], hasMore: true },
+    { data: [null], hasMore: false },
+    { data: [], hasMore: false, page: 2 },
+  ])("does not certify a malformed successful probe or leak its body", async response => {
+    const client = fakeClient();
+    vi.mocked(client.get).mockResolvedValueOnce(response);
+    const result = await mcpReadiness(client, "intel_lookup");
+    expect(result).toMatchObject({ status: "partial", modules: expect.arrayContaining([
+      expect.objectContaining({ required: true, status: "unverified" }),
+    ]) });
+    expect(JSON.stringify(result)).not.toContain("Private fixture detail");
+  });
+
+  it("checks the required labor report and optional name filters in a labor-cost-only MCP catalog", async () => {
     const client = fakeClient();
     const result = await mcpReadiness(client, "intel_labor_cost");
 
@@ -76,7 +167,12 @@ describe("readiness compatibility manifests",()=>{
       status: "ready",
       reports: [{ key: "166", status: "available", required: true, grossPayAvailable: false }],
     });
-    expect(client.get).toHaveBeenCalledExactlyOnceWith("/tenant/{tenant}/report-category/accounting/reports/166");
+    expect(client.get).toHaveBeenCalledTimes(3);
+    expect(client.get).toHaveBeenCalledWith("/tenant/{tenant}/report-category/accounting/reports/166");
+    expect(result?.modules).toMatchObject([
+      { path: technicians, required: false, status: "available" },
+      { path: units, required: false, status: "available" },
+    ]);
   });
   it("checks reports required by tools added to an embedded server", async () => {
     const client = fakeClient({ 166: new ServiceTitanApiError(404, "Missing fixture definition", "/report") });
@@ -189,7 +285,7 @@ describe("readiness compatibility manifests",()=>{
     const skipClient = fakeClient();
     const skipped = await mcpReadiness(skipClient, "intel_labor_cost", false);
     expect(skipped).toMatchObject({ status: "ready", reports: [] });
-    expect(skipClient.get).not.toHaveBeenCalled();
+    expect(vi.mocked(skipClient.get).mock.calls.map(([path]) => path)).toEqual([technicians, units]);
   });
   it("validates synthetic definitions without reading report rows",async()=>{
     const client=fakeClient();const result=await checkReadiness(client,loadConfig(base),{domains:["crm"]});
@@ -362,11 +458,12 @@ describe("readiness probe scheduling", () => {
     const result = await checkReadiness(client, loadConfig(base));
     expect(peak).toBe(4);
     expect(active).toBe(0);
-    expect(client.get).toHaveBeenCalledTimes(31);
+    expect(client.get).toHaveBeenCalledTimes(37);
     expect(result.status).toBe("ready");
     expect((result.modules as { domain: string }[]).map(item => item.domain)).toEqual([
       "crm", "dispatch", "scheduling", "accounting", "pricebook", "payroll", "memberships", "marketing",
-      "inventory", "people", "settings", "estimates", "reporting", "export",
+      "inventory", "people", "settings", "estimates", "reporting", "appointments", "jobs", "payments",
+      "calls", "bookings", "payment-types", "export",
     ]);
     expect((result.reports as { key: string }[]).map(item => item.key)).toEqual([...definitions.keys()]);
   });

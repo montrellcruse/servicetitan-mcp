@@ -4,6 +4,8 @@ import type { ResultDelivery } from "./result-delivery.js";
 /** Settings and cancellation belong to one MCP invocation, never the process. */
 export interface RequestContext {
   signal?: AbortSignal;
+  /** Absolute tool deadline in milliseconds, for planning mandatory waits. */
+  deadlineAt?: number;
   timezone?: string;
   maxResponseChars?: number;
   /** Set by the registry only while an authorized mutation handler executes. */

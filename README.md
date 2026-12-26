@@ -111,7 +111,7 @@ Writes are outside the stable read-only support commitment. To expose these expe
 
 ## Readiness and report compatibility
 
-`st_readiness_check` and the check CLI validate authentication, representative reads for exposed tool domains, and the report definitions those tools use. A missing or incompatible report required by an exposed tool makes readiness partial. Failures for opt-in reports appear as limitations. In `st_readiness_check`, set `reports: true` to audit all supported definitions or `reports: false` to skip definitions. The manifest contains field and parameter metadata and definition fingerprints. For the export domain, readiness uses a one-record read with the same scopes as a selected export. If no bounded read applies, the export domain is unverified and readiness is partial. Representative read access does not certify every operation, write scope, or KPI amount.
+`st_readiness_check` and the check CLI validate authentication, representative reads for exposed tool domains, and the report definitions those tools use. A missing or incompatible report required by an exposed tool makes readiness partial. Failures for opt-in reports appear as limitations. In `st_readiness_check`, set `reports: true` to audit all supported definitions or `reports: false` to skip definitions. The manifest contains field and parameter metadata and definition fingerprints. Each module lists its path and whether it is required. Selected analytics tools also probe their list sources with one-record reads, including separate jobs, appointments and calls for snapshots and all four reference lists for lookup. A failed required read makes readiness partial. Failures for optional collections, service revenue and name filters appear as limitations unless another selected tool requires that source. Shared paths are read once. For the export domain, readiness uses a one-record read with the same scopes as a selected export. If no bounded read applies, the export domain is unverified and readiness is partial. Representative read access does not certify every operation, write scope, or KPI amount.
 
 Bind a company's reports with JSON in `ST_REPORT_BINDINGS`:
 
@@ -121,7 +121,7 @@ ST_REPORT_BINDINGS={"166":{"category":"accounting","reportId":900166}}
 
 The keys are the logical report IDs used by analytics; the values select this company's category and actual report ID. Required fields are validated by name and reordered before calculations. Default Report 166 provides hours but no gross pay; labor costs and hourly rates are `null` with explicit availability metadata. A compatible configured report that includes `GrossPay` can supply those metrics. If any pay value is missing or invalid, the tool still returns valid hours and leaves pay-derived metrics `null`.
 
-Analytics reads complete report feeds and matches each page's columns by name. Pages can present the same fields in different orders. A changed field set or malformed row makes that feed unavailable. Optional feed failures remain in `_warnings`. Review warnings and completeness metadata before treating an answer as a complete business result. Report execution is scheduled per report and API client, with a 65-second interval between starts; expensive multi-page reports can take minutes. Set an appropriate host request timeout and use cancellation when abandoning a query. Separate server processes still share ServiceTitan's upstream report limit.
+Analytics reads complete report feeds and matches each page's columns by name. Pages can present the same fields in different orders. A changed field set or malformed row makes that feed unavailable. Optional feed failures remain in `_warnings`. Review warnings and completeness metadata before treating an answer as a complete business result. Report execution is scheduled per report and API client, with a 65-second interval between starts; expensive multi-page reports can take minutes. At the default 900-second tool deadline, at most 14 page starts fit for a single report. Page 15 needs at least 910 seconds even before queueing and response time. When the reported total or next required wait proves the remaining pages cannot fit, the tool returns an error. Narrow the date range or increase both `ST_TOOL_TIMEOUT_MS` and the host timeout. Cancel abandoned requests. Separate server processes still share ServiceTitan's upstream report limit.
 
 Metrics have explicit meanings. Period revenue minus payments is no longer labeled outstanding A/R; membership period counts are not labeled cohort retention; independent booked-call and booking counts are not treated as one conversion cohort. Representative readonly behavior has been exercised with one production company. The validation does not certify dashboard parity or independent-company compatibility. Standalone CRM contacts and Scheduling Pro schedulers returned HTTP 403, and CRM Leads returned 409 on the tested tenant.
 
@@ -152,6 +152,16 @@ HTTP sessions are bounded by `ST_MAX_SESSIONS` (32 default). Registry tool concu
 Legacy SSE is a single-client compatibility entrypoint: a new SSE connection replaces the prior one. Prefer Streamable HTTP.
 
 Mutation audit events are emitted even when diagnostic log level is `error`; contact values, credentials, and free text are redacted. Configure durable stderr collection if durable audit retention is required.
+
+### Fly.io deployment checklist
+
+The supplied configuration assumes one `app` Machine across all regions. A restart loses sessions and stored results, and a single Machine can mean downtime during replacement. Plan for clients to reconnect and repeat necessary reads. The configuration alone cannot verify the deployed count.
+
+1. For a new app, use [`fly deploy --ha=false`](https://docs.fly.io/flyctl/cmd/fly_deploy) to avoid creating a spare Machine. This flag does not reduce an existing fleet.
+2. Before changing an existing app and after each rollout, check [`fly machine list --app <app>`](https://docs.fly.io/flyctl/cmd/fly_machine_list). Count every `app` Machine across all regions, including stopped ones. With autostop off, `min_machines_running` has no effect and cannot cap the count.
+3. If the count differs, plan a maintenance window and drain work before any approved resize. [`fly scale count app=1 --region iad --app <app>`](https://docs.fly.io/flyctl/cmd/fly_scale_count) targets only the example primary region. Check other regions separately. Review the plan before confirming because scaling down destroys Machines.
+
+Fly sends `SIGTERM` under this configuration. The [20-second shutdown allowance](https://docs.fly.io/reference/configuration#kill_timeout-option) gives the server ten seconds to drain and leaves time to exit. Fly treats this timeout as best effort. A proxy may stop routing requests before the process exits, so retrieve needed results before maintenance.
 
 ## Embed one company or separate company runtimes
 

@@ -128,6 +128,7 @@ export function registerIntelligenceCampaignPerformanceTool(
     name: "intel_campaign_performance",
     domain: "intelligence",
     operation: "read",
+    readinessDomains: ["marketing", "calls", "bookings"],
     reports: { required: ["175", "176"] },
     description:
       "Compare campaign-attributed call and booking volumes over the selected dates. Bookings per call is a ratio of independently attributed totals, not a call-to-booking funnel. Report 175 revenue is tenant-wide; per-campaign revenue and ROAS are unavailable. Use campaignId to narrow the campaign rows. Source failures appear in _warnings." +
