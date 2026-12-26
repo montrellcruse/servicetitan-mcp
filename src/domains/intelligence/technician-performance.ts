@@ -65,6 +65,7 @@ export function registerIntelligenceTechnicianPerformanceTool(
     name: "intel_technician_scorecard",
     domain: "intelligence",
     operation: "read",
+    optionalReadinessDomains: ["people", "settings"],
     reports: { required: ["168", "169", "170"], optional: ["171", "173", "174"] },
     description:
       "Build a technician scorecard for the selected date range from ServiceTitan technician reports. Returns revenue, converted jobs, opportunities, conversion, productivity, recalls, upsells, and lead-generation metrics; includeExtendedMetrics adds membership and tech/marketing-lead sales reports. Filter by technician or business unit. Results rank by Report 168 completed revenue before applying limit; converted jobs are distinct from completed jobs, which this scorecard does not measure. Report calls may wait for per-report/client spacing, and partial source failures are returned in _warnings." +

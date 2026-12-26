@@ -12,7 +12,7 @@
     "independentCompanyCertification": false,
     "dashboardParity": false
   },
-  "sourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5",
+  "sourceFingerprint": "b91aee31f37a19dfc9868473963956189e9ee432b2f0c4d8b6c0aa44a4e26a31",
   "gates": {
     "maintenance": {
       "status": "passed",
@@ -75,41 +75,9 @@
       "testedArchiveSourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5"
     },
     "liveProduction": {
-      "status": "passed",
+      "status": "pending",
       "summary": "VALIDATION-v3.md",
-      "checkedAt": "2026-12-14T02:21:58.923Z",
-      "sourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5",
-      "packageVersion": "4.1.0",
-      "node": "v24.22.3",
-      "freshTenantCalls": 55,
-      "successfulOAuthRequests": 3,
-      "statusCounts": {
-        "200": 55
-      },
-      "readiness": {
-        "ready": true,
-        "modules": 14,
-        "definitions": 18
-      },
-      "checks": {
-        "readinessResourceReads": 31,
-        "dailySnapshotReads": 24,
-        "distinctSnapshotDays": 2,
-        "comparedWithFetchedRows": [
-          "appointment and job counts",
-          "invoice calendar dates and totals",
-          "collections",
-          "sold estimate subtotals",
-          "distinct calls",
-          "upcoming job count"
-        ],
-        "conflictingSourcePointers": "The first day had conflicting source-call pointers. The tool warned and withheld booking credit and booking rate. These metrics remain unverified for that day.",
-        "secondDay": "All compared measures matched. The only warning described the 20-job preview limit. The full upcoming job count matched the report."
-      },
-      "verificationHistory": "The first comparison used incorrect payment and estimate fields. Rechecking against DetailedPaymentResponse.total and EstimateResponse.subtotal resolved both differences. The first day still failed the no-warning assertion because of the conflicting pointers. A second day passed with no unavailable sources. Call counts include the initial comparison and both follow-ups.",
-      "testedArchiveSha256": "32265a2f234eabeee59743f04aedd29f84c35e0d4afb23cb830b2d5584523104",
-      "javascriptBuildSha256": "e70dc8011cacb05c8c89de051b74e080a17794b0550833260652d6c7ac31ccf2",
-      "boundary": "One production company, installed candidate, bounded GETs and read-only Report 163 queries with redirects disabled. No business mutations, independent-company certification, dashboard reconciliation or confirmation of every endpoint. Cache retry behavior was tested with fixtures."
+      "boundary": "4.1.0 production evidence is historical. A new authorized read-only check is required on the exact release source."
     },
     "liveIntegration": {
       "status": "scoped_out",
@@ -495,5 +463,47 @@
       "scope": "Major version for intentional analytics response compatibility changes, current install pins, migration notes, and renewed artifact evidence.",
       "sourceFingerprint": "64cc7ee1fd4f3d98bf7b485cee906a4224aa624271dd0a6cc3586c04b4b84a98"
     }
+  },
+  "release410LiveProduction": {
+    "status": "passed",
+    "summary": "VALIDATION-v3.md",
+    "checkedAt": "2026-12-14T02:21:58.923Z",
+    "sourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5",
+    "packageVersion": "4.1.0",
+    "node": "v24.22.3",
+    "freshTenantCalls": 55,
+    "successfulOAuthRequests": 3,
+    "statusCounts": {
+      "200": 55
+    },
+    "readiness": {
+      "ready": true,
+      "modules": 14,
+      "definitions": 18
+    },
+    "checks": {
+      "readinessResourceReads": 31,
+      "dailySnapshotReads": 24,
+      "distinctSnapshotDays": 2,
+      "comparedWithFetchedRows": [
+        "appointment and job counts",
+        "invoice calendar dates and totals",
+        "collections",
+        "sold estimate subtotals",
+        "distinct calls",
+        "upcoming job count"
+      ],
+      "conflictingSourcePointers": "The first day had conflicting source-call pointers. The tool warned and withheld booking credit and booking rate. These metrics remain unverified for that day.",
+      "secondDay": "All compared measures matched. The only warning described the 20-job preview limit. The full upcoming job count matched the report."
+    },
+    "verificationHistory": "The first comparison used incorrect payment and estimate fields. Rechecking against DetailedPaymentResponse.total and EstimateResponse.subtotal resolved both differences. The first day still failed the no-warning assertion because of the conflicting pointers. A second day passed with no unavailable sources. Call counts include the initial comparison and both follow-ups.",
+    "testedArchiveSha256": "32265a2f234eabeee59743f04aedd29f84c35e0d4afb23cb830b2d5584523104",
+    "javascriptBuildSha256": "e70dc8011cacb05c8c89de051b74e080a17794b0550833260652d6c7ac31ccf2",
+    "boundary": "One production company, installed candidate, bounded GETs and read-only Report 163 queries with redirects disabled. No business mutations, independent-company certification, dashboard reconciliation or confirmation of every endpoint. Cache retry behavior was tested with fixtures."
+  },
+  "candidateVerification": {
+    "base": "46b0d30ff7b3e6b8fee33331ab3323d0be82f35c",
+    "scope": "Tool-scoped readiness. Synthetic SDK and built CLI/stdio fixtures exercise selected dependencies, denied access, malformed responses and optional limitations.",
+    "boundary": "Only synthetic fixtures were used for this change. Prior runtime, packaging, load and production measurements apply to their original revisions. No new benchmark or live validation is claimed."
   }
 }
