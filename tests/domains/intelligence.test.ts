@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ServiceTitanClient } from "../../src/client.js";
+import { ServiceTitanApiError, type ServiceTitanClient } from "../../src/client.js";
 import type { ServiceTitanConfig } from "../../src/config.js";
 import { loadIntelligenceDomain } from "../../src/domains/intelligence/index.js";
 import {
@@ -588,7 +588,7 @@ describe("intelligence domain", () => {
     });
     const payload = payloadFrom(result);
 
-    expect(payload.totalRevenue).toBe(0);
+    expect(payload.totalRevenue).toBeNull();
     expect(payload.paymentsReceivedInPeriod).toBe(125);
     expect(payload.productivity).toEqual({
       averageRevenuePerHour: 0,
@@ -608,6 +608,40 @@ describe("intelligence domain", () => {
     expect(payload._warnings).toEqual([
       "Revenue report (Report 175) unavailable: Report 175 page 1 failed: report outage",
     ]);
+  });
+
+  it("keeps verified revenue when opt-ins and sales are denied, retrying only until complete", async () => {
+    const { handlers, getMock, postMock } = createContext();
+    const summary = getHandler(handlers, "intel_revenue_summary");
+    const input = { startDate: "2026-01-01", endDate: "2026-01-31", includeCollections: true, includeProductivityMetrics: true };
+    let denied = true;
+    postMock.mockImplementation(async (path: string) => {
+      if (path.endsWith("/175/data")) {
+        return { ...EMPTY_REPORT, data: [["HVAC", 25, 25, 1, 1, 1, 0, 0, 30, 5]] };
+      }
+      if (denied) throw new ServiceTitanApiError(403, "Denied", path);
+      return EMPTY_REPORT;
+    });
+    getMock.mockRejectedValueOnce(new ServiceTitanApiError(403, "Denied", "/payments"))
+      .mockResolvedValue({ data: [{ amount: 12 }], hasMore: false });
+    const partial = payloadFrom(await summary(input));
+    expect(partial).toMatchObject({
+      totalRevenue: 30, avgTicket: 25, paymentsReceivedInPeriod: null,
+      byBusinessUnit: [{ name: "HVAC", totalRevenue: 30 }],
+      sourceAvailability: { revenue: "available", sales: "unavailable", productivity: "unavailable", payments: "unavailable" },
+    });
+    expect(Object.values(partial.sales)).toEqual(Array(5).fill(null));
+    expect(Object.values(partial.productivity)).toEqual(Array(6).fill(null));
+    expect(partial._warnings).toHaveLength(3);
+    denied = false;
+    const recovered = payloadFrom(await summary(input));
+    expect(recovered).toMatchObject({
+      totalRevenue: 30, sales: { totalSales: 0 }, productivity: { totalUpsold: 0 }, paymentsReceivedInPeriod: 12,
+      sourceAvailability: { sales: "available", productivity: "available", payments: "available" },
+    });
+    expect(recovered).not.toHaveProperty("_warnings");
+    expect(payloadFrom(await summary(input))).toEqual(recovered);
+    expect(getMock).toHaveBeenCalledTimes(2);
   });
 
   it("intel_revenue_summary handles empty datasets with zero values", async () => {
@@ -2264,6 +2298,7 @@ describe("intelligence domain", () => {
     postMock.mockResolvedValue(EMPTY_REPORT);
 
     const payload = payloadFrom(await getHandler(handlers, "intel_daily_snapshot")({ date: "2026-03-04" }));
+    expect(payload.sourceAvailability.calls).toBe(duplicate ? "unavailable" : "partial");
     if (duplicate) {
       expect(payload.calls).toEqual({ total: null, booked: null, missed: null, inbound: null });
 
@@ -2299,11 +2334,62 @@ describe("intelligence domain", () => {
     const payload = payloadFrom(result);
 
     expect(payload.calls).toEqual({ total: null, booked: null, missed: null, inbound: null });
+    expect(payload.sourceAvailability.calls).toBe("unavailable");
     expect(payload.highlights).toContain("Call activity is unavailable");
     expect(payload.upcomingJobs).toEqual({ total: 0, breakdownByJobType: [], jobs: [] });
     expect(payload._warnings).toEqual([
       "Call data unavailable: calls down",
     ]);
+  });
+
+  it("discards a failed second invoice page, keeps independent amounts and caches only recovery", async () => {
+    const { handlers, getMock, postMock } = createContext();
+    const snapshot = getHandler(handlers, "intel_daily_snapshot");
+    const input = { date: "2026-03-04" };
+    let attempts = 0;
+    getMock.mockImplementation(async (path: string, { page }) => {
+      if (path.endsWith("/invoices")) {
+        if (page === 1) return { data: [{ total: 25 }], hasMore: true };
+        if (++attempts === 1) throw new Error("Page unavailable");
+        return { data: [{ total: 45 }], hasMore: false };
+      }
+      return { data: path.endsWith("/payments") ? [{ amount: 15 }] : [], hasMore: false };
+    });
+    postMock.mockResolvedValue(EMPTY_REPORT);
+    expect(payloadFrom(await snapshot(input))).toMatchObject({
+      revenue: { invoiced: null, collected: 15, estimatesSold: 0 },
+      sourceAvailability: { invoices: "unavailable", payments: "available", estimates: "available" },
+      _warnings: [expect.stringContaining("Invoice data unavailable")],
+    });
+    const recovered = payloadFrom(await snapshot(input));
+    expect(recovered.revenue.invoiced).toBe(70);
+    expect(recovered.sourceAvailability.invoices).toBe("available");
+    expect(recovered).not.toHaveProperty("_warnings");
+    expect(payloadFrom(await snapshot(input))).toEqual(recovered);
+    expect(attempts).toBe(2);
+  });
+
+  it("does not invent snapshot counts, amounts or highlights for denied feeds", async () => {
+    const { handlers, getMock, postMock } = createContext();
+    getMock.mockImplementation(async (path: string) => {
+      if (path.endsWith("/invoices")) return { data: [{ total: 99 }], hasMore: false };
+      throw new ServiceTitanApiError(403, "Denied", path);
+    });
+    postMock.mockRejectedValue(new ServiceTitanApiError(403, "Denied", "/reports/163"));
+    const partial = payloadFrom(await getHandler(handlers, "intel_daily_snapshot")({ date: "2026-03-04" }));
+    expect(partial).toMatchObject({
+      appointments: { total: null, completed: null, inProgress: null, pending: null },
+      jobs: { total: null, completed: null, inProgress: null, canceled: null },
+      upcomingJobs: { total: null, jobs: null, breakdownByJobType: null },
+      revenue: { invoiced: 99, collected: null, estimatesSold: null },
+      sourceAvailability: {
+        appointments: "unavailable", jobs: "unavailable", invoices: "available", payments: "unavailable",
+        estimates: "unavailable", calls: "unavailable", upcomingJobs: "unavailable",
+      },
+    });
+    expect(partial.highlights).toHaveLength(4);
+    for (const highlight of partial.highlights) expect(highlight).toMatch(/unavailable/);
+    expect(partial._warnings).toHaveLength(6);
   });
 
   it("refuses a skipped invoice when page size changes and caches only the corrected total", async () => {
@@ -2389,6 +2475,10 @@ describe("intelligence domain", () => {
     expect(payload.appointments).toEqual({ total: 0, completed: 0, inProgress: 0, pending: 0 });
     expect(payload.jobs).toEqual({ total: 0, completed: 0, inProgress: 0, canceled: 0 });
     expect(payload.revenue).toEqual({ invoiced: 0, collected: 0, estimatesSold: 0 });
+    expect(payload.sourceAvailability).toEqual({
+      appointments: "available", jobs: "available", invoices: "available", payments: "available",
+      estimates: "available", calls: "available", upcomingJobs: "available",
+    });
     expect(payload.calls).toEqual({
       total: 0, booked: 0, missed: 0,
       inbound: { total: 0, answered: 0, abandoned: 0, markedBooked: 0, eligibleLeads: 0, creditedJobs: 0, bookingRate: null },

@@ -112,7 +112,11 @@ describe("intelligence revenue validation", () => {
     const result = await handler(period);
     expect(result.isError).not.toBe(true);
     const payload = JSON.parse(result.content[0]?.text ?? "{}");
-    expect(payload).toMatchObject({ totalRevenue: 0, byBusinessUnit: [] });
+    expect(payload).toMatchObject({
+      totalRevenue: 0, byBusinessUnit: [], sales: { totalSales: 0 },
+      sourceAvailability: { revenue: "available", sales: "available", productivity: "notRequested", payments: "notRequested" },
+    });
+    expect(payload).not.toHaveProperty("paymentsReceivedInPeriod");
     expect(payload).not.toHaveProperty("_warnings");
   });
 
@@ -132,7 +136,8 @@ describe("intelligence revenue validation", () => {
     const result = await handler(period);
     expect(result.isError).not.toBe(true);
     const payload = JSON.parse(result.content[0]?.text ?? "{}");
-    expect(payload.totalRevenue).toBe(0);
+    expect(payload.totalRevenue).toBeNull();
+    expect(payload.sourceAvailability.revenue).toBe("unavailable");
     expect(payload._warnings).toContain(
       "Revenue report (Report 175) unavailable: Report 175 is missing required fields: TotalRevenue",
     );

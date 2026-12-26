@@ -12,7 +12,7 @@
     "independentCompanyCertification": false,
     "dashboardParity": false
   },
-  "sourceFingerprint": "b91aee31f37a19dfc9868473963956189e9ee432b2f0c4d8b6c0aa44a4e26a31",
+  "sourceFingerprint": "8f313c228b019d4f6486a4683d82ddf46783c6c981bd838cee6bf2009c206408",
   "gates": {
     "maintenance": {
       "status": "passed",
@@ -239,7 +239,7 @@
     "date": "2026-12-13",
     "status": "passed",
     "baseCommit": "760541eb0688d434d1b89c26558872f5f9db07c0",
-    "scope": "Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes.",
+    "scope": "Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes. Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes. Minor release for the runtime refactor and read validation fixes. Updated package version, install pins, changelog, migration guidance and acceptance evidence. No further runtime or dependency changes.",
     "sourceFingerprint": "191d5426e8cb14395b2a5bfe0f6528a1ddaf68ae4838cea377a488a5435fcfc5"
   },
   "maintenanceRefresh": {
