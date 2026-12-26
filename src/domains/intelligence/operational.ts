@@ -6,6 +6,8 @@ import type { ToolRegistrar } from "../../registry.js";
 import { toolError, toolResult } from "../../utils.js";
 import {
   currentDateInTimezone,
+  feedAvailability,
+  feedMetrics,
   fetchAllPages,
   fetchWithWarning,
   formatCurrency,
@@ -91,7 +93,7 @@ export function registerIntelligenceDailySnapshotTool(
       };
     },
     description:
-      "Build a one-day operational snapshot in the configured tenant timezone from all fetched appointment, job, invoice, payment, estimate, and call pages plus Report 163 for the next day. Returns appointment progress, daily invoiced revenue and collections, sold-estimate value, all-call activity, active inbound leads, distinct canonically credited inbound jobs, highlights, and at most 20 upcoming jobs; truncation and partial source failures appear in _warnings. Results are cached for 60 seconds." +
+      "Build a one-day operational snapshot in the configured tenant timezone from all fetched appointment, job, invoice, payment, estimate, and call pages plus Report 163 for the next day. Returns appointment progress, daily invoiced revenue and collections, sold-estimate value, all-call activity, active inbound leads, distinct canonically credited inbound jobs, highlights, and at most 20 upcoming jobs; check sourceAvailability and _warnings for partial results. Values from unavailable sources are null. Complete results are cached for 60 seconds." +
       '\n\nExamples:\n- "How did today go?" -> date="2026-03-10"\n- "Give me yesterday\'s numbers" -> date="2026-03-09"\n- "What happened on Monday?" -> date="2026-03-09"',
     schema: dailySnapshotSchema.shape,
     handler: async (params) => {
@@ -113,7 +115,7 @@ export function registerIntelligenceDailySnapshotTool(
               startsOnOrAfter: startIso,
               startsBefore: nextDayStartIso,
             }),
-          [],
+          null,
         );
 
         const jobs = await fetchWithWarning(
@@ -124,7 +126,7 @@ export function registerIntelligenceDailySnapshotTool(
               appointmentStartsOnOrAfter: startIso,
               appointmentStartsBefore: nextDayStartIso,
             }),
-          [],
+          null,
         );
 
         const invoices = await fetchWithWarning(
@@ -135,7 +137,7 @@ export function registerIntelligenceDailySnapshotTool(
               invoicedOnOrAfter: date + "T00:00:00.000Z",
               invoicedOnBefore: date + "T23:59:59.999Z",
             }),
-          [],
+          null,
         );
 
         const payments = await fetchWithWarning(
@@ -146,7 +148,7 @@ export function registerIntelligenceDailySnapshotTool(
               paidOnAfter: startIso,
               paidOnBefore: endIso,
             }),
-          [],
+          null,
         );
 
         const soldEstimates = await fetchWithWarning(
@@ -158,7 +160,7 @@ export function registerIntelligenceDailySnapshotTool(
               soldBefore: endIso,
               status: "Sold",
             }),
-          [],
+          null,
         );
 
         const calls = await readDailyCallActivity(client, startIso, nextDayStartIso, warnings);
@@ -178,7 +180,7 @@ export function registerIntelligenceDailySnapshotTool(
         let appointmentsCompleted = 0;
         let appointmentsInProgress = 0;
 
-        for (const appointment of appointments) {
+        for (const appointment of appointments ?? []) {
           const status = normalizeStatus(appointment, ["statusValue"]);
           if (statusIn(status, ["done", "completed"])) {
             appointmentsCompleted += 1;
@@ -187,7 +189,7 @@ export function registerIntelligenceDailySnapshotTool(
           }
         }
 
-        const appointmentTotal = appointments.length;
+        const appointmentTotal = appointments?.length ?? 0;
         const appointmentPending = Math.max(
           appointmentTotal - appointmentsCompleted - appointmentsInProgress,
           0,
@@ -197,7 +199,7 @@ export function registerIntelligenceDailySnapshotTool(
         let jobsInProgress = 0;
         let jobsCanceled = 0;
 
-        for (const job of jobs) {
+        for (const job of jobs ?? []) {
           const status = normalizeStatus(job, ["statusValue"]);
           if (statusIn(status, ["completed", "done"])) {
             jobsCompleted += 1;
@@ -208,9 +210,9 @@ export function registerIntelligenceDailySnapshotTool(
           }
         }
 
-        const invoicedRevenue = round(sumBy(invoices, invoiceTotal), 2);
-        const collectedRevenue = round(sumBy(payments, paymentAmount), 2);
-        const estimatesSoldValue = round(sumBy(soldEstimates, estimateValue), 2);
+        const invoicedRevenue = invoices === null ? null : round(sumBy(invoices, invoiceTotal), 2);
+        const collectedRevenue = payments === null ? null : round(sumBy(payments, paymentAmount), 2);
+        const estimatesSoldValue = soldEstimates === null ? null : round(sumBy(soldEstimates, estimateValue), 2);
 
         const allUpcomingJobs = parseUpcomingJobsReport(upcomingJobsReport);
         const upcomingJobs = allUpcomingJobs.slice(0, MAX_UPCOMING_JOBS);
@@ -225,30 +227,46 @@ export function registerIntelligenceDailySnapshotTool(
         }
 
         const highlights = [
-          `${appointmentsCompleted} of ${appointmentTotal} appointments completed (${completionRate}%)`,
+          appointments === null
+            ? "Appointment activity is unavailable"
+            : `${appointmentsCompleted} of ${appointmentTotal} appointments completed (${completionRate}%)`,
           calls.missed === null
             ? "Call activity is unavailable"
             : calls.missed > 0
               ? `${calls.missed} missed calls today may need follow-up`
               : "No missed calls recorded today",
-          `${allUpcomingJobs.length} ${allUpcomingJobs.length === 1 ? "job" : "jobs"} scheduled for tomorrow`,
-          `$${formatCurrency(estimatesSoldValue)} in estimates sold`,
+          upcomingJobsReport === null
+            ? "Upcoming jobs are unavailable"
+            : `${allUpcomingJobs.length} ${allUpcomingJobs.length === 1 ? "job" : "jobs"} scheduled for tomorrow`,
+          estimatesSoldValue === null
+            ? "Sold estimate value is unavailable"
+            : `$${formatCurrency(estimatesSoldValue)} in estimates sold`,
         ];
 
         const result: Record<string, unknown> = {
           date,
-          appointments: {
+          sourceAvailability: {
+            appointments: feedAvailability(appointments),
+            jobs: feedAvailability(jobs),
+            invoices: feedAvailability(invoices),
+            payments: feedAvailability(payments),
+            estimates: feedAvailability(soldEstimates),
+            calls: calls.total === null ? "unavailable"
+              : calls.inbound?.eligibleLeads == null || calls.inbound.creditedJobs === null ? "partial" : "available",
+            upcomingJobs: feedAvailability(upcomingJobsReport),
+          },
+          appointments: feedMetrics(appointments, {
             total: appointmentTotal,
             completed: appointmentsCompleted,
             inProgress: appointmentsInProgress,
             pending: appointmentPending,
-          },
-          jobs: {
-            total: jobs.length,
+          }),
+          jobs: feedMetrics(jobs, {
+            total: jobs?.length,
             completed: jobsCompleted,
             inProgress: jobsInProgress,
             canceled: jobsCanceled,
-          },
+          }),
           revenue: {
             invoiced: invoicedRevenue,
             collected: collectedRevenue,
@@ -265,11 +283,11 @@ export function registerIntelligenceDailySnapshotTool(
             "calls.inbound.bookingRate": "Credited jobs divided by eligible inbound leads, as a percentage. Null if unavailable or there are no leads.",
             "revenue.invoiced": "Invoice header totals by provider invoice calendar day.",
           },
-          upcomingJobs: {
+          upcomingJobs: feedMetrics(upcomingJobsReport, {
             total: allUpcomingJobs.length,
             breakdownByJobType: upcomingJobsByType,
             jobs: upcomingJobs,
-          },
+          }),
           highlights,
         };
 
