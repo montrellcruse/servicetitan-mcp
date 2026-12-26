@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -96,6 +97,14 @@ function toolResult(response) {
   assert(result && !result.isError, line);
   return result.structuredContent;
 }
+
+test("Fly shutdown allows time for the ten-second HTTP drain", async () => {
+  const config = await readFile(resolve(ROOT, "fly.toml"), "utf8");
+  const topLevel = config.split(/^\s*\[/m, 1)[0];
+  assert.match(topLevel, /^kill_signal\s*=\s*"SIGTERM"\s*$/m);
+  const seconds = Number(/^kill_timeout\s*=\s*(\d+)\s*$/m.exec(topLevel)?.[1]);
+  assert(seconds > 10 && seconds <= 300, "Fly must allow time for the drain and process exit");
+});
 
 const drainFixture = resolve(ROOT, "tests/fixtures/wire-http-drain.mjs");
 

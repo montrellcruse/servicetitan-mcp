@@ -153,6 +153,16 @@ Legacy SSE is a single-client compatibility entrypoint: a new SSE connection rep
 
 Mutation audit events are emitted even when diagnostic log level is `error`; contact values, credentials, and free text are redacted. Configure durable stderr collection if durable audit retention is required.
 
+### Fly.io deployment checklist
+
+The supplied configuration assumes one `app` Machine across all regions. A restart loses sessions and stored results, and a single Machine can mean downtime during replacement. Plan for clients to reconnect and repeat necessary reads. The configuration alone cannot verify the deployed count.
+
+1. For a new app, use [`fly deploy --ha=false`](https://docs.fly.io/flyctl/cmd/fly_deploy) to avoid creating a spare Machine. This flag does not reduce an existing fleet.
+2. Before changing an existing app and after each rollout, check [`fly machine list --app <app>`](https://docs.fly.io/flyctl/cmd/fly_machine_list). Count every `app` Machine across all regions, including stopped ones. With autostop off, `min_machines_running` has no effect and cannot cap the count.
+3. If the count differs, plan a maintenance window and drain work before any approved resize. [`fly scale count app=1 --region iad --app <app>`](https://docs.fly.io/flyctl/cmd/fly_scale_count) targets only the example primary region. Check other regions separately. Review the plan before confirming because scaling down destroys Machines.
+
+Fly sends `SIGTERM` under this configuration. The [20-second shutdown allowance](https://docs.fly.io/reference/configuration#kill_timeout-option) gives the server ten seconds to drain and leaves time to exit. Fly treats this timeout as best effort. A proxy may stop routing requests before the process exits, so retrieve needed results before maintenance.
+
 ## Embed one company or separate company runtimes
 
 The import entrypoint has no transport startup side effects:

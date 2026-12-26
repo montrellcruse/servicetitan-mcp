@@ -1,9 +1,12 @@
 # Fly.io configuration for ServiceTitan MCP Server (Streamable HTTP)
-# Deploy: fly deploy
-# Secrets: fly secrets set ST_CLIENT_ID=... ST_CLIENT_SECRET=... etc.
+# For a new deployment use fly deploy --ha=false. See README.md for count checks.
 
 app = "servicetitan-mcp"
 primary_region = "iad"
+
+# Allow the ten-second HTTP drain plus time for process exit.
+kill_signal = "SIGTERM"
+kill_timeout = 20
 
 [build]
 
@@ -15,14 +18,13 @@ primary_region = "iad"
   PORT = "8080"
   ST_MCP_HOST = "0.0.0.0"
 
-# Streamable HTTP sessions live only in process memory, so this deployment must
-# stay single-machine unless session state is moved to shared storage.
+# Keep one app Machine across all regions. This file does not enforce a count.
+# Session and result state stay in memory on that Machine.
 [http_service]
   internal_port = 8080
   force_https = true
   auto_stop_machines = "off"
   auto_start_machines = true
-  min_machines_running = 1
   processes = ["app"]
 
   [http_service.concurrency]
