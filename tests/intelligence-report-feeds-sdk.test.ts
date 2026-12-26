@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { ServiceTitanClient } from "../src/client.js";
 import { createMcpServer, loadConfig } from "../src/server.js";
@@ -19,6 +19,7 @@ async function withMcpReportFixture(
   post: ReportPost,
   run: (client: Client) => Promise<void>,
   reportBindings?: string,
+  timeoutMs?: string,
 ): Promise<void> {
   const config = loadConfig({
     ST_CLIENT_ID: "fixture",
@@ -30,6 +31,7 @@ async function withMcpReportFixture(
     ST_TOOL_PROFILE: "analytics",
     ST_TOOLS: toolName,
     ST_REPORT_BINDINGS: reportBindings,
+    ST_TOOL_TIMEOUT_MS: timeoutMs,
   });
   const api = { post } as unknown as ServiceTitanClient;
   const { server } = await createMcpServer(config, { client: api });
@@ -46,6 +48,25 @@ async function withMcpReportFixture(
 }
 
 describe("intelligence report feeds over MCP", () => {
+  it("returns actionable pacing feedback over MCP instead of a zero fallback", async () => {
+    const post = vi.fn(async () => ({
+      fields: fields("EmployeeName", "Date", "RegularHours", "OvertimeHours", "DoubleOvertimeHours"),
+      data: [["Ada", "2026-01-01", 7, 1, 0]], hasMore: true,
+    }));
+    vi.stubEnv("NODE_ENV", "production"); // Exercise real pacing with a synthetic adapter.
+    try {
+      await withMcpReportFixture("intel_labor_cost", post, async client => {
+        const response = await client.callTool({ name: "intel_labor_cost", arguments: period });
+        expect(response.isError).toBe(true);
+        expect(response.structuredContent?.error).toMatchObject({ message: expect.stringMatching(/Report 166.*deadline.*ST_TOOL_TIMEOUT_MS/) });
+        expect(response.structuredContent).not.toHaveProperty("totalHours");
+        expect(post).toHaveBeenCalledTimes(1);
+      }, undefined, "500");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("combines rearranged columns from both pages of a configured labor report", async () => {
     await withMcpReportFixture(
       "intel_labor_cost",
@@ -344,6 +365,23 @@ describe("intelligence report feeds over MCP", () => {
     );
   });
 
+  it("withholds the unit list when no report is available and preserves nulls on the wire", async () => {
+    await withMcpReportFixture("intel_revenue_summary", async () => {
+      throw new Error("Synthetic outage");
+    }, async client => {
+      const response = await client.callTool({ name: "intel_revenue_summary", arguments: period });
+      expect(response.isError).not.toBe(true);
+      expect(response.structuredContent).toMatchObject({
+        byBusinessUnit: null, totalRevenue: null, sales: { totalSales: null },
+        productivity: { averageRevenuePerHour: null },
+        sourceAvailability: { revenue: "unavailable", sales: "unavailable", productivity: "notRequested", payments: "notRequested" },
+      });
+      expect(response.structuredContent?._warnings).toHaveLength(2);
+      expect(response.content).toEqual([{ type: "text", text: expect.any(String) }]);
+      expect(JSON.parse(response.content[0].text)).toEqual(response.structuredContent);
+    });
+  });
+
   const revenuePage = {
     fields: fields(
       "Name", "CompletedRevenue", "OpportunityJobAverage", "OpportunityConversionRate",
@@ -444,7 +482,14 @@ describe("intelligence report feeds over MCP", () => {
         const partial = await client.callTool(request);
         expect(partial.isError).not.toBe(true);
         expect(partial.structuredContent).toMatchObject({
-          totalRevenue: 0,
+          sourceAvailability: { revenue: "unavailable", sales: "available", productivity: "notRequested", payments: "notRequested" },
+          totalRevenue: null,
+          revenueBreakdown: { completedRevenue: null, nonJobRevenue: null, adjustmentRevenue: null },
+          totalOpportunities: null, totalConvertedJobs: null, avgTicket: null, overallConversionRate: null,
+          byBusinessUnit: [{
+            name: "HVAC", totalRevenue: null, completedRevenue: null, nonJobRevenue: null, adjustmentRevenue: null,
+            opportunities: null, convertedJobs: null, conversionRate: null, sales: { totalSales: 300 },
+          }],
           sales: { totalSales: 300 },
           _warnings: [expect.stringContaining("Revenue report (Report 175) unavailable:")],
         });
@@ -454,6 +499,7 @@ describe("intelligence report feeds over MCP", () => {
         const complete = await client.callTool(request);
         expect(complete.isError).not.toBe(true);
         expect(complete.structuredContent).toMatchObject({
+          sourceAvailability: { revenue: "available", sales: "available" },
           totalRevenue: 180,
           totalOpportunities: 3,
           totalConvertedJobs: 2,

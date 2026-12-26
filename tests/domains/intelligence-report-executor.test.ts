@@ -187,6 +187,96 @@ describe("per-report scheduling", () => {
     expect(post).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    { declared: true, attempts: 1 },
+    { declared: false, attempts: 14 },
+  ])("stops before an impossible cooldown with declared total $declared and never caches partial rows", async ({ declared, attempts }) => {
+    let time = 0;
+    let total = 15;
+    const starts: number[] = [];
+    const post = vi.fn(async (_path, _body, { page }) => {
+      starts.push(time);
+      return {
+        fields: responseFields(), data: [["Ada", "d", 1, 0, 0]], page,
+        hasMore: page < total, totalCount: declared ? total : null,
+      };
+    });
+    const client = clientWith(post);
+    const run = () => withRequestContext({ deadlineAt: time + 900_000 }, () =>
+      executeReport(client, "166", params("2026-02-01"), undefined, {
+        pageSize: 1, cooldownMs: 65_000, now: () => time, sleep: async ms => { time += ms; },
+      }));
+    await expect(run()).rejects.toThrow(/Report 166.*deadline.*narrow.*ST_TOOL_TIMEOUT_MS/i);
+    expect(starts).toEqual(Array.from({ length: attempts }, (_, i) => i * 65_000));
+    expect(time).toBe((attempts - 1) * 65_000);
+
+    // Let the prior start's cooldown elapse. A complete 14-page retry fits.
+    time += 65_000;
+    total = 14;
+    const recovered = await run();
+    expect(recovered.data).toHaveLength(14);
+    expect(await run()).toBe(recovered);
+    expect(starts).toHaveLength(attempts + 14);
+  });
+
+  it("rejects only the waiter whose deadline cannot fit the shared next page", async () => {
+    let time = 100;
+    const post = vi.fn(async (_path, _body, { page }) => ({
+      fields: responseFields(), data: [["Ada", "d", 1, 0, 0]], page, hasMore: page === 1, totalCount: 2,
+    }));
+    const client = clientWith(post);
+    const run = (deadlineAt: number) => withRequestContext({ deadlineAt }, () =>
+      executeReport(client, "166", params("2026-02-01"), undefined, {
+        pageSize: 1, cooldownMs: 100, now: () => time, sleep: async ms => { time += ms; },
+      }));
+    const [short, long] = await Promise.allSettled([run(200), run(500)]);
+    expect(short).toMatchObject({ status: "rejected", reason: expect.objectContaining({ message: expect.stringContaining("deadline") }) });
+    expect(long).toMatchObject({ status: "fulfilled", value: { pagesFetched: 2 } });
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks a late joiner against the active cooldown without interrupting a longer wait", async () => {
+    let time = 0;
+    const sleeping = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const post = vi.fn(async (_path, _body, { page }) => ({
+      fields: responseFields(), data: [["Ada", "d", 1, 0, 0]], page, hasMore: page === 1,
+    }));
+    const client = clientWith(post);
+    const run = (deadlineAt: number) => withRequestContext({ deadlineAt }, () =>
+      executeReport(client, "166", params("2026-02-01"), undefined, {
+        cooldownMs: 100, now: () => time,
+        sleep: async ms => { sleeping.resolve(); await release.promise; time += ms; },
+      }));
+    const long = run(500);
+    await sleeping.promise;
+    const short = run(90);
+    try {
+      const nextTurn = new Promise<void>(resolve => setImmediate(resolve));
+      await expect(Promise.race([short, nextTurn])).rejects.toThrow(/deadline/);
+    } finally {
+      release.resolve();
+    }
+    expect((await long).pagesFetched).toBe(2);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("includes a prior range's cooldown without consuming a rejected start", async () => {
+    let time = 0;
+    const post = vi.fn().mockResolvedValue(empty);
+    const client = clientWith(post);
+    const run = (date: string, deadlineAt: number) => withRequestContext({ deadlineAt }, () =>
+      executeReport(client, "166", params(date), undefined, {
+        cooldownMs: 100, now: () => time, sleep: async ms => { time += ms; },
+      }));
+    await run("2026-02-01", 500);
+    await expect(run("2026-02-02", 99)).rejects.toThrow(/deadline/);
+    expect(time).toBe(0);
+    await run("2026-02-02", 500);
+    expect(time).toBe(100);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
   it("spaces every page and starts a later request only after its predecessor finishes", async () => {
     let time = 0;
     const starts: number[] = [];

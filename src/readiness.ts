@@ -4,6 +4,7 @@ import type { ServiceTitanConfig } from "./config.js";
 import { getRuntimeOperation } from "./contracts/operations.js";
 import { RUNTIME_OPERATIONS } from "./contracts/runtime-operations.js";
 import { INTELLIGENCE_REPORT_CONTRACTS, inspectReportDefinition, type ReportContract, type ReportKey } from "./domains/intelligence/report-contracts.js";
+import { isRecord } from "./json.js";
 import { Logger } from "./logger.js";
 import { prepareToolCatalog } from "./prepare-tool-catalog.js";
 import { getRequestContext, throwIfAborted } from "./request-context.js";
@@ -24,6 +25,13 @@ export const READINESS_PROBES = [
   ["settings", "/settings/v2/tenant/{tenant}/business-units"],
   ["estimates", "/sales/v2/tenant/{tenant}/estimates"],
   ["reporting", "/reporting/v2/tenant/{tenant}/report-categories"],
+  // A representative domain read cannot establish access to these separate scopes.
+  ["appointments", "/jpm/v2/tenant/{tenant}/appointments"],
+  ["jobs", "/jpm/v2/tenant/{tenant}/jobs"],
+  ["payments", "/accounting/v2/tenant/{tenant}/payments"],
+  ["calls", "/telecom/v3/tenant/{tenant}/calls"],
+  ["bookings", "/crm/v2/tenant/{tenant}/bookings"],
+  ["payment-types", "/accounting/v2/tenant/{tenant}/payment-types"],
 ] as const;
 
 function safeFailure(error: unknown): { httpStatus: number; reason: string } {
@@ -106,40 +114,62 @@ type ModuleStatus =
   | { status: "unavailable"; httpStatus: number; reason: string }
   | { status: "unverified"; reason: string };
 
+function validListProbe(response: unknown): boolean {
+  if (Array.isArray(response)) return response.length <= 1 && response.every(isRecord);
+  if (!isRecord(response) || !Array.isArray(response.data) || typeof response.hasMore !== "boolean") return false;
+  if (response.page !== undefined && response.page !== 1) return false;
+  return response.data.length <= 1 && response.data.every(isRecord) && (!response.hasMore || response.data.length === 1);
+}
+
 async function checkModules(
   client: ServiceTitanClient,
   tools: readonly Readonly<ToolDeclaration>[],
   domains?: readonly string[],
 ) {
-  const selected = new Set(
-    tools.filter(tool => !domains || domains.includes(tool.domain))
-      .flatMap(tool => [tool.domain, ...(tool.readinessDomains ?? [])]),
-  );
+  const selected = tools.filter(tool => !domains || domains.includes(tool.domain));
+  const required = new Set(selected.map(tool => tool.domain));
+  const dependencies = new Set<string>();
+  for (const tool of selected) {
+    for (const domain of tool.readinessDomains ?? []) {
+      required.add(domain);
+      dependencies.add(domain);
+    }
+    for (const domain of tool.optionalReadinessDomains ?? []) dependencies.add(domain);
+  }
   const plan: Array<readonly [domain: string, path: string]> =
-    READINESS_PROBES.filter(([domain]) => selected.has(domain));
+    READINESS_PROBES.filter(([domain]) => required.has(domain) || dependencies.has(domain));
   const paths = new Set(plan.map(([, path]) => path));
-  const modules: Array<ModuleStatus & { domain: string; path?: string }> = [];
+  const listPaths = new Set(plan.filter(([domain]) => dependencies.has(domain)).map(([, path]) => path));
+  const modules: Array<ModuleStatus & { domain: string; path?: string; required: boolean }> = [];
+  for (const domain of dependencies) {
+    if (!plan.some(([name]) => name === domain)) {
+      modules.push({ domain, required: required.has(domain), status: "unverified", reason: "No bounded read declared" });
+    }
+  }
 
-  if (selected.has("export")) {
+  if (required.has("export")) {
     const path = findExportProbe(tools, paths);
     if (path) {
       paths.add(path);
       plan.push(["export", path]);
     } else {
-      modules.push({ domain: "export", status: "unverified", reason: "No bounded read shares the scopes of a selected export" });
+      modules.push({ domain: "export", required: true, status: "unverified", reason: "No bounded read shares the scopes of a selected export" });
     }
   }
 
   const byPath = new Map<string, ModuleStatus>(await runProbes(client, [...paths], async path => {
     try {
-      await client.get(path, { page: 1, pageSize: 1 });
+      const response = await client.get(path, { page: 1, pageSize: 1 });
+      if (listPaths.has(path) && !validListProbe(response)) {
+        return [path, { status: "unverified", reason: "Invalid list response" }] as const;
+      }
       return [path, { status: "available" }] as const;
     } catch (error) {
       return [path, { status: "unavailable", ...safeFailure(error) }] as const;
     }
   }));
 
-  for (const [domain, path] of plan) modules.push({ domain, path, ...byPath.get(path)! });
+  for (const [domain, path] of plan) modules.push({ domain, path, required: required.has(domain), ...byPath.get(path)! });
   return modules;
 }
 
@@ -204,13 +234,16 @@ export async function checkCatalogReadiness(
   const tools = catalog.getSelectedTools();
   const modules = await checkModules(client, tools, options.domains);
   const reports = await runProbes(client, planReports(tools, options.reports), item => checkReport(client, config, item));
-  const partial = modules.some(probe => probe.status !== "available")
+  const partial = modules.some(probe => probe.required && probe.status !== "available")
     || reports.some(report => report.required && report.status !== "available");
   const limitations = [
     "One company configuration per manifest",
     "No business records are retained",
     "Readiness does not reconcile KPI amounts against dashboards",
   ];
+  for (const { domain, required, status } of modules) {
+    if (!required && status !== "available") limitations.push(`Optional module ${domain} is ${status}`);
+  }
   for (const { key, required, status } of reports) {
     if (!required && status !== "available") limitations.push(`Optional report ${key} is ${status}`);
   }

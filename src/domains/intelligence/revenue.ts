@@ -6,6 +6,8 @@ import type { ToolRegistrar } from "../../registry.js";
 import { executeReport, type ReportExecution, type ReportRow } from "./report-executor.js";
 import { toolError, toolResult } from "../../utils.js";
 import {
+  feedAvailability,
+  feedMetrics,
   fetchAllPages,
   fetchWithWarning,
   round,
@@ -252,9 +254,10 @@ export function registerIntelligenceRevenueTool(
     name: "intel_revenue_summary",
     domain: "intelligence",
     operation: "read",
+    optionalReadinessDomains: ["settings", "payments"],
     reports: { required: ["175", "179"], optional: ["177"] },
     description:
-      "Summarize Report 175 revenue and Report 179 sales for the selected date range, optionally filtered to one business unit. Returns completed, non-job, adjustment, and total revenue plus opportunities, conversion, and sales metrics by business unit; the aggregate reflects returned report rows and is not certified as an all-company total or as matching every tenant dashboard configuration. includeProductivityMetrics adds Report 177 metrics, and includeCollections fetches all payment pages for the period. Report calls are cached briefly and serialized per report/client with at least 65 seconds between starts; a failed source is identified in _warnings and its affected metrics may be empty." +
+      "Summarize Report 175 revenue and Report 179 sales for the selected date range, optionally filtered to one business unit. Returns completed, non-job, adjustment, and total revenue plus opportunities, conversion, and sales metrics by business unit; the aggregate reflects returned report rows and is not certified as an all-company total or as matching every tenant dashboard configuration. includeProductivityMetrics adds Report 177 metrics, and includeCollections fetches all payment pages for the period. Report calls are cached briefly and serialized per report/client with at least 65 seconds between starts; check sourceAvailability and _warnings before using metrics. Values from unavailable sources and unrequested productivity metrics are null." +
       '\n\nExamples:\n- "What was our total revenue last month?" -> startDate="2026-02-01", endDate="2026-03-01"\n- "How much did HVAC bring in this quarter?" -> startDate="2026-01-01", endDate="2026-04-01", businessUnitName="HVAC"\n- "Revenue year to date" -> startDate="2026-01-01", endDate="2026-03-10"',
     schema: revenueSummarySchema.shape,
     handler: async (params) => {
@@ -288,7 +291,7 @@ export function registerIntelligenceRevenueTool(
           Promise<ReportExecution | null>,
           Promise<ReportExecution | null>,
           Promise<ReportExecution | null>,
-          Promise<GenericRecord[]>,
+          Promise<GenericRecord[] | null>,
         ] = [
           fetchWithWarning(
             warnings,
@@ -326,9 +329,9 @@ export function registerIntelligenceRevenueTool(
                         ? undefined
                         : String(effectiveBuId),
                   }),
-                [],
+                null,
               )
-            : Promise.resolve([]),
+            : Promise.resolve(null),
         ];
 
         const [reportResponse, productivityReportResponse, salesReportResponse, payments] =
@@ -354,19 +357,33 @@ export function registerIntelligenceRevenueTool(
         const salesByBU = byBU.filter(hasSales);
 
         // Collections only computed when explicitly requested
-        const totalCollected = input.includeCollections
-          ? round(sumBy(payments, paymentAmount), 2)
-          : undefined;
+        const totalCollected = payments === null ? null : round(sumBy(payments, paymentAmount), 2);
+
+        // Sales/productivity may supply a unit even when Report 175 failed.
+        const byBusinessUnit = reportResponse ? byBU
+          : salesReportResponse || productivityReportResponse
+            ? byBU.map(({ name, sales, productivity, ...revenue }) => ({
+                name, sales, productivity, ...feedMetrics(reportResponse, revenue),
+              }))
+            : null;
 
         const result: Record<string, unknown> = {
           period: { start: input.startDate, end: input.endDate },
-          totalRevenue,
-          revenueBreakdown: {
+          sourceAvailability: {
+            revenue: feedAvailability(reportResponse),
+            sales: feedAvailability(salesReportResponse),
+            productivity: feedAvailability(productivityReportResponse, input.includeProductivityMetrics),
+            payments: feedAvailability(payments, input.includeCollections),
+          },
+          ...feedMetrics(reportResponse, {
+            totalRevenue, avgTicket, totalOpportunities, totalConvertedJobs, overallConversionRate,
+          }),
+          revenueBreakdown: feedMetrics(reportResponse, {
             completedRevenue,
             nonJobRevenue,
             adjustmentRevenue,
-          },
-          productivity: {
+          }),
+          productivity: feedMetrics(productivityReportResponse, {
             averageRevenuePerHour: averageBy(
               productivityByBU,
               (bu) => bu.productivity.revenuePerHour,
@@ -392,8 +409,8 @@ export function registerIntelligenceRevenueTool(
               (sum, bu) => sum + bu.productivity.recallsCaused,
               0,
             ),
-          },
-          sales: {
+          }),
+          sales: feedMetrics(salesReportResponse, {
             totalSales: round(sumBy(salesByBU, (bu) => bu.sales.totalSales), 2),
             averageClosedAvgSale: averageBy(salesByBU, (bu) => bu.sales.closedAvgSale, 2),
             averageCloseRate: averageBy(salesByBU, (bu) => bu.sales.closeRate, 1),
@@ -406,17 +423,13 @@ export function registerIntelligenceRevenueTool(
               (bu) => bu.sales.optionsPerOpportunity,
               2,
             ),
-          },
-          paymentsReceivedInPeriod: totalCollected,
+          }),
+          paymentsReceivedInPeriod: input.includeCollections ? totalCollected : undefined,
           metricDefinitions: {
             paymentsReceivedInPeriod: "Sum of payment amounts whose paidOn timestamp falls in the selected period; it is not accounts-receivable outstanding balance.",
             overallConversionRate: "Converted jobs divided by opportunities across all included business units.",
           },
-          avgTicket,
-          totalOpportunities,
-          totalConvertedJobs,
-          overallConversionRate,
-          byBusinessUnit: byBU,
+          byBusinessUnit,
         };
 
         if (warnings.length > 0) {

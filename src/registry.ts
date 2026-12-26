@@ -58,6 +58,8 @@ export interface ToolDefinition {
   reports?: { required?: readonly ReportKey[]; optional?: readonly ReportKey[] };
   /** Additional modules needed for this tool's default behavior. */
   readinessDomains?: readonly string[];
+  /** Bounded list probes for opt-in metrics or name resolution. */
+  optionalReadinessDomains?: readonly string[];
   cacheTtlMs?: number;
   cacheKeyParams?: (params: unknown) => unknown;
 }
@@ -255,15 +257,18 @@ export class ToolRegistry {
     extra?: ToolHandlerExtra,
   ): Promise<ToolResponse> {
     const deadline = new AbortController();
+    const timeoutMs = this.config.toolTimeoutMs ?? 900_000;
+    const deadlineAt = Date.now() + timeoutMs;
     const timer = setTimeout(
       () => deadline.abort(new Error("Tool execution deadline exceeded")),
-      this.config.toolTimeoutMs ?? 900_000,
+      timeoutMs,
     );
     timer.unref();
     const signal = extra?.signal ? AbortSignal.any([extra.signal, deadline.signal]) : deadline.signal;
     try {
       return await withRequestContext({
         signal,
+        deadlineAt,
         timezone: this.config.timezone,
         maxResponseChars: this.config.maxResponseChars,
         mutatingOperation: false,
