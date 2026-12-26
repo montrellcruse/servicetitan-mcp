@@ -257,15 +257,18 @@ export class ToolRegistry {
     extra?: ToolHandlerExtra,
   ): Promise<ToolResponse> {
     const deadline = new AbortController();
+    const timeoutMs = this.config.toolTimeoutMs ?? 900_000;
+    const deadlineAt = Date.now() + timeoutMs;
     const timer = setTimeout(
       () => deadline.abort(new Error("Tool execution deadline exceeded")),
-      this.config.toolTimeoutMs ?? 900_000,
+      timeoutMs,
     );
     timer.unref();
     const signal = extra?.signal ? AbortSignal.any([extra.signal, deadline.signal]) : deadline.signal;
     try {
       return await withRequestContext({
         signal,
+        deadlineAt,
         timezone: this.config.timezone,
         maxResponseChars: this.config.maxResponseChars,
         mutatingOperation: false,
