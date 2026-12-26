@@ -129,6 +129,7 @@ export function registerIntelligenceCsrPerformanceTool(
     name: "intel_csr_performance",
     domain: "intelligence",
     operation: "read",
+    optionalReadinessDomains: ["settings"],
     reports: { required: ["162"] },
     description:
       "Summarize CSR-attributed jobs from Report 162 for the selected date range. Returns booked-job counts, revenue, average ticket, campaign and job-type mixes, rankings, and team averages; an optional business-unit name narrows matching report rows. Report execution is cached briefly and may wait for per-report/client spacing; unavailable source data is identified in _warnings." +

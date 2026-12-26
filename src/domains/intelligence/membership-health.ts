@@ -121,6 +121,7 @@ export function registerIntelligenceMembershipHealthTool(
     name: "intel_membership_health",
     domain: "intelligence",
     operation: "read",
+    optionalReadinessDomains: ["accounting"],
     reports: { required: ["178", "182"] },
     description:
       "Summarize membership activity from Report 182 and business-unit membership opportunities and conversions from Report 178 for the selected date range. Returns active-at-end counts, sales, cancellations, expirations, renewals, other status movements, and conversion metrics; it does not calculate a cohort retention rate. includeServiceRevenue adds tenant-wide invoice service revenue for the period, which is not membership-attributed. Partial source failures are returned in _warnings." +
