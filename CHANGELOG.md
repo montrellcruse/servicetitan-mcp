@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-26
+
+### Fixed
+- Keep large identifiers exact across resource reads, report columns and export pages. IDs outside the safe integer range arrive as decimal strings. See the [upgrade guide](docs/MIGRATION-v3.md).
+- Distinguish unavailable revenue and activity metrics from zero. Filtered analytics now check the sources needed for each calculation.
+- Explain when report pagination cannot finish before the deadline.
+- Let HTTP requests drain on shutdown and clarify Fly machine counts.
+
+### Maintenance
+- Updated four dependencies within their supported ranges.
+
 ## [4.1.0] - 2026-12-13
 
 See the [upgrade guide](docs/MIGRATION-v3.md#upgrading-from-40-to-41) for handling incomplete totals and large IDs.
