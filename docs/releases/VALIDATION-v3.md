@@ -1,5 +1,11 @@
 # Stable read-only validation
 
+## 4.2.0 release validation
+
+Use the [acceptance record](v3-acceptance.json) for the release fingerprint, Node 22 and 24 package checks, and the scope of production reads. The archive hashes identify the candidates tested before adding the final evidence. The fingerprint excludes only the acceptance record among the release evidence files.
+
+The live check covers one company’s module access and report definitions. Synthetic tests cover identifiers, unavailable metrics and deadlines. This is not a live comparison of dashboard totals, a write test or a certification for a second company.
+
 ## 4.1.0 release validation
 
 The [acceptance record](v3-acceptance.json) identifies the 4.1.0 source,
